@@ -5,8 +5,6 @@
  * by `pnpm generate:types` from `openapi/nbq-v1.openapi.yaml`. Nothing here is
  * hand-copied: the contract stays the single source of truth, and field names are
  * snake_case exactly as they appear on the wire.
- *
- * Deprecated compatibility schemas (`Legacy*`) are intentionally not exported.
  */
 import type { components } from "./generated/openapi.js";
 
