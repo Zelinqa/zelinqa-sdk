@@ -196,32 +196,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/next-questions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * [Déprécié] Calculer la question suivante sans session serveur
-         * @deprecated
-         * @description **Route dépréciée.** Pour sélectionner la question suivante, créez une
-         *     session avec `POST /v1/sessions`, puis utilisez
-         *     `POST /v1/sessions/{session_id}/next`.
-         *
-         *     Une date de retrait sera annoncée ultérieurement par un en-tête `Sunset` sur
-         *     cette route ; elle n'est pas fixée dans ce contrat.
-         */
-        post: operations["nextQuestionsLegacy"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/sessions": {
         parameters: {
             query?: never;
@@ -280,32 +254,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/sessions/{session_id}/conversion": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * [Déprécié] Déclarer le résultat d'une conversation
-         * @deprecated
-         * @description **Route dépréciée.** Utilisez
-         *     `POST /v1/sessions/{session_id}/feedback`, dont le vocabulaire est générique
-         *     et ne suppose pas un contexte commercial.
-         *
-         *     Correspondance : `purchase` et `lead` → `result: success` avec le `label`
-         *     d'origine ; `abandon` → `result: failure` ; `other` → `result: partial`.
-         */
-        post: operations["conversionLegacy"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/sessions/{session_id}/events": {
         parameters: {
             query?: never;
@@ -316,13 +264,35 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Appliquer un contexte ou une mise à jour sans sélectionner de question
-         * @description Même réducteur que `/next`, sans la phase de sélection. Sert à rattraper des
+         * Appliquer un contexte ou une mise à jour sans consommer de tour
+         * @description Même réducteur que `/next`, sans consommer de tour. Sert à rattraper des
          *     messages qui n'ont pas transité par Zelinqa, synchroniser une donnée déjà connue
          *     du système appelant, corriger une valeur, ou piloter une dimension.
          *
-         *     La décision en attente reste en attente, sauf si le contexte fourni permet
-         *     de la résoudre sans ambiguïté.
+         *     Un résumé (`context_update.mode: summary`) n'est la réponse d'aucune question :
+         *     ses informations sont enregistrées, mais il ne résout jamais la décision en
+         *     attente. Des messages (`mode: messages`) qui répondent sans
+         *     ambiguïté à la décision en attente peuvent la résoudre ; `pending_decision` vaut
+         *     alors `null` et le prochain `/next` propose la suite. Sinon, la décision en
+         *     attente est recalculée sur l'état mis à jour,
+         *     avec les contraintes `selection` du `/next` qui l'a proposée, sans appel à un
+         *     modèle :
+         *     - même liste de candidates : la décision et son `decision_id` sont conservés ;
+         *     - liste différente : `pending_decision` porte une nouvelle décision, avec un
+         *       nouveau `decision_id`. C'est elle que l'agent hôte doit poser. Par exemple,
+         *       une donnée confirmée par `client_updates` pour la question en attente retire
+         *       cette question ;
+         *     - plus aucune question disponible : la session s'arrête (`status: stopped`),
+         *       comme un `/next` qui répondrait `stop_reason: no_question_available`. Si
+         *       seules les contraintes `selection` d'origine ne laissent plus de question,
+         *       `pending_decision` vaut `null`, la session reste active et le prochain
+         *       `/next` choisit avec ses propres contraintes.
+         *
+         *     Lorsque la limite `max_turns` est atteinte, la session s'arrête et
+         *     `pending_decision` vaut `null`.
+         *
+         *     Une réponse à une décision ainsi remplacée reste acceptée par `/next` : voir
+         *     `previous_turn.decision_id`.
          */
         post: operations["applySessionEvents"];
         delete?: never;
@@ -383,6 +353,21 @@ export interface paths {
          *     Lorsque `previous_turn` répond à la dernière question autorisée par
          *     `max_turns`, ce tour est enregistré puis la réponse est `action: stop` avec
          *     `stop_reason: max_turns_reached`. Les appels suivants renvoient le même arrêt.
+         *
+         *     `/events` peut remplacer la décision en attente après que l'agent hôte a déjà
+         *     posé sa question. Une réponse dont `previous_turn.decision_id` désigne la
+         *     dernière décision remplacée est donc acceptée jusqu'au prochain `/next`
+         *     abouti :
+         *     - si `previous_turn.question_id` figure encore parmi les candidates de la
+         *       décision courante, la réponse lui est rattachée normalement ;
+         *     - sinon, `previous_turn` est lu comme un contexte en mode messages : les
+         *       données qu'il contient sont extraites, aucun outcome n'est enregistré pour
+         *       la question retirée et aucun tour n'est consommé. La réponse renvoie la
+         *       décision courante, avec le même `decision_id`, si la sélection la redonne à
+         *       l'identique, et sinon une nouvelle décision.
+         *
+         *     Un `decision_id` qui ne désigne ni la décision en attente ni la dernière
+         *     décision remplacée reste refusé en `invalid_previous_turn`.
          */
         post: operations["nextQuestions"];
         delete?: never;
@@ -808,43 +793,6 @@ export interface components {
             structured_answer?: components["schemas"]["StructuredAnswer"];
             text?: string;
         };
-        /** @deprecated */
-        LegacyConversionRequest: {
-            metadata?: {
-                [key: string]: unknown;
-            };
-            /** @enum {string} */
-            outcome: "purchase" | "lead" | "abandon" | "other";
-        };
-        /** @deprecated */
-        LegacyConversionResponse: {
-            conversion_id: string;
-            request_id: string;
-        };
-        /** @deprecated */
-        LegacyMessage: {
-            content: string;
-            /** @enum {string} */
-            role: "user" | "assistant";
-        };
-        /** @deprecated */
-        LegacyNextQuestionsRequest: {
-            answered_question_ids?: string[];
-            context?: string | null;
-            conversation_history?: components["schemas"]["LegacyMessage"][];
-            /** @description Identifiant choisi par le client, contrairement à la V1 où Zelinqa l'attribue. */
-            session_id: string;
-        };
-        /** @deprecated */
-        LegacyNextQuestionsResponse: {
-            exhausted: boolean;
-            nbq_version: string;
-            next_question: {
-                external_id: string;
-                text: string;
-            } | null;
-            request_id: string;
-        };
         NextRequest: {
             client_updates?: components["schemas"]["ClientUpdates"];
             context_update?: components["schemas"]["ContextUpdate"];
@@ -912,7 +860,10 @@ export interface components {
         Objective: {
             candidates_per_call: number;
             description?: string;
-            /** @description Limite de tours d'une session. L'atteindre arrête la conversation. */
+            /**
+             * @description Limite de tours d'une session. L'atteindre arrête la conversation. La limite
+             *     appliquée à une session peut être ramenée au plafond du plan du compte.
+             */
             max_turns: number;
             name: string;
             /** @description Force avec laquelle l'ordre des dimensions influence la sélection. */
@@ -996,6 +947,12 @@ export interface components {
         PreviousTurn: {
             /** @description Question ou message réellement envoyé par l'agent hôte, éventuellement reformulé. */
             assistant_text?: string;
+            /**
+             * @description Décision à laquelle ce tour répond. La dernière décision remplacée par
+             *     `/events` reste acceptée jusqu'au prochain `/next` abouti : la réponse
+             *     est rattachée à `question_id` s'il figure encore parmi les candidates
+             *     courantes, sinon lue comme contexte, sans outcome ni tour consommé.
+             */
             decision_id?: string;
             message_id?: string;
             outcome?: components["schemas"]["QuestionOutcome"];
@@ -1216,7 +1173,9 @@ export interface components {
             /**
              * @description Surcharge la limite de tours définie dans la configuration. Une fois cette
              *     limite atteinte, `/next` répond `action: stop` avec
-             *     `stop_reason: max_turns_reached`.
+             *     `stop_reason: max_turns_reached`. La valeur peut être ramenée au
+             *     plafond du plan du compte ; la valeur effective se lit dans `max_turns` et
+             *     `turns_remaining` de la réponse.
              */
             max_turns?: number;
         };
@@ -1235,8 +1194,10 @@ export interface components {
             request_id: string;
             session_id: string;
             /**
-             * @description `stopped` : un appel `/next` a renvoyé `action: stop`. Une session arrêtée
-             *     par `max_turns_reached` ne propose plus de question.
+             * @description `stopped` : la conversation est terminée. Un appel `/next` a renvoyé
+             *     `action: stop`, ou `/events` a atteint `max_turns` ou n'a laissé aucune
+             *     question disponible. Une session arrêtée par `max_turns_reached` ne
+             *     propose plus de question.
              * @enum {string}
              */
             status: "active" | "completed" | "stopped";
@@ -1917,32 +1878,6 @@ export interface operations {
             };
         };
     };
-    nextQuestionsLegacy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LegacyNextQuestionsRequest"];
-            };
-        };
-        responses: {
-            /** @description Question suivante, ou `null` si le corpus est épuisé. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyNextQuestionsResponse"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["InsufficientScope"];
-        };
-    };
     createSession: {
         parameters: {
             query?: never;
@@ -2013,38 +1948,6 @@ export interface operations {
             410: components["responses"]["CompiledArtifactUnavailable"];
         };
     };
-    conversionLegacy: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optionnelle sur cette route dépréciée ; obligatoire sur les mutations de session et de configuration. */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description Identifiant opaque de session attribué par Zelinqa à la création. */
-                session_id: components["parameters"]["SessionId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LegacyConversionRequest"];
-            };
-        };
-        responses: {
-            /** @description Conversion enregistrée. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyConversionResponse"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["InsufficientScope"];
-        };
-    };
     applySessionEvents: {
         parameters: {
             query?: never;
@@ -2074,7 +1977,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description État public après application des mises à jour. */
+            /**
+             * @description État public après application des mises à jour, avec la décision en
+             *     attente conservée, remplacée ou retirée.
+             */
             200: {
                 headers: {
                     [name: string]: unknown;

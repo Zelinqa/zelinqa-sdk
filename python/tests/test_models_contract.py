@@ -23,8 +23,9 @@ from zelinqa import models
 SCHEMA_PREFIX = "#/components/schemas/"
 EXAMPLE_PREFIX = "#/components/examples/"
 
-#: Deprecated compatibility routes are absent from the V1 SDK surface.
-EXCLUDED_SCHEMA_PREFIXES = ("Legacy",)
+#: Routes removed from the API. Neither the snapshot nor the SDK may expose them.
+RETIRED_PATHS = ("/v1/next-questions", "/v1/sessions/{session_id}/conversion")
+RETIRED_SCHEMA_PREFIX = "Legacy"
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SPEC_PATH = REPO_ROOT / "openapi" / "nbq-v1.openapi.yaml"
@@ -90,9 +91,6 @@ def _iter_examples(document: dict[str, Any], node: Any, location: str) -> Iterat
 
 EXAMPLES: list[Example] = list(_iter_examples(SPEC, SPEC, ""))
 SCHEMA_NAMES: list[str] = sorted(SPEC["components"]["schemas"])
-MODELLED_SCHEMA_NAMES = [
-    name for name in SCHEMA_NAMES if not name.startswith(EXCLUDED_SCHEMA_PREFIXES)
-]
 
 
 def _validate(name: str, value: Any) -> None:
@@ -128,11 +126,11 @@ def test_public_documentation_describes_current_api(relative_path: str) -> None:
 
 
 def test_every_named_schema_has_a_model() -> None:
-    missing = [name for name in MODELLED_SCHEMA_NAMES if not hasattr(models, name)]
+    missing = [name for name in SCHEMA_NAMES if not hasattr(models, name)]
     assert not missing, f"no model for: {', '.join(missing)}"
 
 
-@pytest.mark.parametrize("name", MODELLED_SCHEMA_NAMES)
+@pytest.mark.parametrize("name", SCHEMA_NAMES)
 def test_named_schema_is_exposed(name: str) -> None:
     target = getattr(models, name, None)
     assert target is not None, f"nbq.models has no {name}"
@@ -144,7 +142,7 @@ def test_named_schema_is_exposed(name: str) -> None:
 
 ENUM_SCHEMA_NAMES = [
     name
-    for name in MODELLED_SCHEMA_NAMES
+    for name in SCHEMA_NAMES
     if SPEC["components"]["schemas"][name].get("type") == "string"
     and "enum" in SPEC["components"]["schemas"][name]
 ]
@@ -213,11 +211,13 @@ def test_only_server_enumerations_accept_unknown_values(name: str) -> None:
         )
 
 
-def test_legacy_schemas_are_not_exposed() -> None:
-    legacy = [name for name in SCHEMA_NAMES if name.startswith(EXCLUDED_SCHEMA_PREFIXES)]
-    assert legacy, "the snapshot should still document deprecated compatibility routes"
-    leaked = [name for name in legacy if hasattr(models, name)]
-    assert not leaked, f"the V1 SDK must not expose: {', '.join(leaked)}"
+def test_retired_routes_are_absent() -> None:
+    paths = [path for path in RETIRED_PATHS if path in SPEC["paths"]]
+    assert not paths, f"the snapshot still documents: {', '.join(paths)}"
+    schemas = [name for name in SCHEMA_NAMES if name.startswith(RETIRED_SCHEMA_PREFIX)]
+    assert not schemas, f"the snapshot still documents: {', '.join(schemas)}"
+    leaked = [name for name in dir(models) if name.startswith(RETIRED_SCHEMA_PREFIX)]
+    assert not leaked, f"the SDK must not expose: {', '.join(leaked)}"
 
 
 def test_the_contract_documents_examples() -> None:
