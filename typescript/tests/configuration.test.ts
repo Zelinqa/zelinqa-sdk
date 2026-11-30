@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type CompilationStatus,
+  type ConfigurationChange,
   type ConfigurationChangesRequest,
+  type ConfiguredProperty,
   VERSION,
   ZelinqaAuthenticationError,
   ZelinqaCompilationInProgressError,
@@ -28,6 +30,7 @@ import {
 } from "./helpers.js";
 
 const CONFIGURATION = sharedExample("ConfigurationPubliee");
+const CONFIGURATION_WITH_PROPERTIES = sharedExample("ConfigurationAvecProprietes");
 const QUESTION_PAGE = sharedExample("PageDeQuestions");
 const AUDIT_PAGE = responseExample("/v1/configuration/audit", "get", "200");
 const CHANGES_RESPONSE = responseExample("/v1/configuration/changes", "post", "200");
@@ -127,6 +130,116 @@ describe("ZelinqaConfigurationClient.getConfiguration", () => {
     expect((error as ZelinqaInsufficientScopeError).grantedScopes).toEqual([
       "configuration:read",
       "configuration:write",
+    ]);
+  });
+});
+
+describe("ZelinqaConfigurationClient properties", () => {
+  it("reads a configuration without properties exactly as before", async () => {
+    expect(CONFIGURATION).not.toHaveProperty("properties");
+    const recorder = recordFetch([() => jsonResponse(CONFIGURATION)]);
+
+    const configuration = await client(recorder.fetch).getConfiguration();
+
+    expect(configuration).toEqual(CONFIGURATION);
+    expect(configuration.properties).toBeUndefined();
+    expect(configuration.questions.every((question) => question.properties === undefined)).toBe(
+      true,
+    );
+  });
+
+  it("reads the properties and the filing of each question", async () => {
+    const recorder = recordFetch([() => jsonResponse(CONFIGURATION_WITH_PROPERTIES)]);
+
+    const configuration = await client(recorder.fetch).getConfiguration({ state: "draft" });
+
+    expect(configuration).toEqual(CONFIGURATION_WITH_PROPERTIES);
+    const properties: ConfiguredProperty[] = configuration.properties ?? [];
+    expect(properties).toEqual([
+      {
+        id: "customer_type",
+        name: "Type de client",
+        question_id: "q_customer_type",
+        values: ["Particulier", "Professionnel"],
+      },
+    ]);
+    const filings = Object.fromEntries(
+      configuration.questions.map((question) => [question.id, question.properties]),
+    );
+    expect(filings).toEqual({
+      q_customer_type: undefined,
+      q_siret: { customer_type: ["Professionnel"] },
+    });
+  });
+
+  it.each(["propriete_et_rangement", "propriete_saisie"])(
+    "posts the documented property changes (%s)",
+    async (name) => {
+      const recorder = recordFetch([() => jsonResponse(CHANGES_RESPONSE)]);
+      const body = requestExample(
+        "/v1/configuration/changes",
+        "post",
+        name,
+      ) as unknown as ConfigurationChangesRequest;
+
+      await client(recorder.fetch).applyChanges(body);
+
+      expect(parseBody(at(recorder.requests, 0))).toEqual(body);
+    },
+  );
+
+  it("sends typed values, an empty filing and an explicit null question_id", async () => {
+    const recorder = recordFetch([() => jsonResponse(CHANGES_RESPONSE)]);
+    const changes: ConfigurationChange[] = [
+      {
+        entity: "property",
+        operation: "create",
+        property: { id: "channel", name: "Channel", values: ["Web", "Store"] },
+      },
+      {
+        entity: "property",
+        operation: "update",
+        property: { id: "customer_type", question_id: null },
+      },
+      {
+        entity: "question",
+        operation: "update",
+        question: { id: "q_company_number", properties: { channel: [] } },
+      },
+      { entity: "property", operation: "delete", property: { id: "legacy_segment" } },
+    ];
+
+    await client(recorder.fetch).applyChanges({ expected_draft_revision: 3, changes });
+
+    expect(parseBody(at(recorder.requests, 0))).toEqual({ expected_draft_revision: 3, changes });
+    expect(at(recorder.requests, 0).rawBody).toContain('"question_id":null');
+  });
+
+  it("filters the questions by property on list, iterate and CSV export", async () => {
+    const firstQuestion = at(QUESTION_PAGE.questions as unknown[], 0);
+    const recorder = recordFetch([
+      () => jsonResponse(QUESTION_PAGE),
+      () => jsonResponse({ ...QUESTION_PAGE, questions: [firstQuestion], next_cursor: "cur_2" }),
+      () => jsonResponse({ ...QUESTION_PAGE, questions: [firstQuestion], next_cursor: null }),
+      () => textResponse(csvResponseExample()),
+    ]);
+    const configuration = client(recorder.fetch);
+    const filter = { property_id: "customer_type", property_value: "Professionnel" } as const;
+
+    await configuration.listQuestions({ state: "draft", ...filter });
+    for await (const _question of configuration.iterateQuestions(filter)) {
+      // Drain every page.
+    }
+    await configuration.exportQuestionsCsv(filter);
+
+    const queries = recorder.requests.map((request) =>
+      Object.fromEntries(new URL(request.url).searchParams),
+    );
+    expect(queries).toEqual([
+      { state: "draft", ...filter },
+      filter,
+      { ...filter, cursor: "cur_2" },
+      { ...filter, format: "csv" },
     ]);
   });
 });
@@ -233,6 +346,8 @@ describe("ZelinqaConfigurationClient.listAudit", () => {
       resource_type: "question",
       cursor: "cur_a",
     });
+    await client(recorder.fetch).listAudit({ resource_type: "property" });
+    expect(at(recorder.requests, 1).search).toBe("?resource_type=property");
 
     const request = at(recorder.requests, 0);
     expect(request.path).toBe("/v1/configuration/audit");

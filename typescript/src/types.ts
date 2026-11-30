@@ -80,6 +80,12 @@ export type Dimension = Schemas["Dimension"];
 export type SuccessInformation = Schemas["SuccessInformation"];
 export type ConfiguredQuestion = Schemas["ConfiguredQuestion"];
 export type ConfiguredChoice = Schemas["ConfiguredChoice"];
+/** A visitor characteristic that decides which questions are asked, such as a customer type. */
+export type ConfiguredProperty = Schemas["ConfiguredProperty"];
+/** One value of a property: a label, at most 60 characters, without `|`. */
+export type PropertyValue = Schemas["PropertyValue"];
+/** Property id → the values for which a question is asked. */
+export type QuestionPropertyValues = Schemas["QuestionPropertyValues"];
 export type QuestionListResponse = Schemas["QuestionListResponse"];
 export type ConfigurationAuditActor = Schemas["ConfigurationAuditActor"];
 export type ConfigurationAuditResource = Schemas["ConfigurationAuditResource"];
@@ -92,6 +98,7 @@ export type ObjectiveChange = Schemas["ObjectiveChange"];
 export type DimensionChange = Schemas["DimensionChange"];
 export type SuccessInformationChange = Schemas["SuccessInformationChange"];
 export type QuestionChange = Schemas["QuestionChange"];
+export type PropertyChange = Schemas["PropertyChange"];
 export type ConfigurationChangesResponse = Schemas["ConfigurationChangesResponse"];
 export type PublishRequest = Schemas["PublishRequest"];
 export type CompilationStatus = Schemas["CompilationStatus"];
@@ -140,6 +147,10 @@ export interface ListQuestionsQuery {
   readonly active?: boolean;
   readonly type?: QuestionType;
   readonly search?: string;
+  /** Keeps only the questions filed under this property. */
+  readonly property_id?: string;
+  /** With `property_id` only: keeps the questions filed under this value (case-insensitive). */
+  readonly property_value?: string;
   readonly limit?: number;
   readonly cursor?: string;
 }

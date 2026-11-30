@@ -478,6 +478,10 @@ paths:
         Renvoie les quatre objets configurés dans Zelinqa Studio : objectif,
         dimensions, informations de réussite et questions.
 
+        Les propriétés (`properties`) n'apparaissent que si le domaine en
+        définit : une configuration sans propriété garde exactement la même
+        réponse.
+
         `state=published` (défaut) renvoie la configuration active et exige
         `configuration:read`. `state=draft` renvoie le brouillon en cours d'édition
         et exige `configuration:write`.
@@ -511,6 +515,8 @@ paths:
               examples:
                 publiee:
                   $ref: '#/components/examples/ConfigurationPubliee'
+                avec_proprietes:
+                  $ref: '#/components/examples/ConfigurationAvecProprietes'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -530,6 +536,12 @@ paths:
         La pagination est par curseur opaque : passer `cursor` reçu dans
         `next_cursor` pour obtenir la page suivante. `next_cursor` vaut `null` sur
         la dernière page.
+
+        Quand le domaine définit des propriétés, l'export CSV ajoute une colonne
+        par propriété, dans leur ordre, après `active` : l'en-tête est le nom de
+        la propriété, la cellule les valeurs de rangement séparées par `|`, vide
+        pour une question posée à tous. Sans propriété, les colonnes restent
+        celles d'aujourd'hui.
       operationId: listConfigurationQuestions
       x-required-scopes: [configuration:read]
       parameters:
@@ -568,6 +580,27 @@ paths:
             minLength: 1
             maxLength: 200
           description: Recherche textuelle simple sur le libellé de la question.
+        - name: property_id
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9_-]{1,128}$'
+          description: |
+            Ne garde que les questions rangées dans cette propriété (liste de
+            valeurs non vide). Les questions posées à tous pour cette propriété
+            sont exclues.
+        - name: property_value
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 60
+          description: |
+            Avec `property_id` seulement : ne garde que les questions dont le
+            rangement dans cette propriété contient cette valeur (sans tenir
+            compte de la casse).
         - name: limit
           in: query
           required: false
@@ -768,6 +801,32 @@ paths:
                       question:
                         id: q_style
                         active: false
+              propriete_et_rangement:
+                summary: Créer une propriété reliée à une question, puis y ranger une question
+                value:
+                  changes:
+                    - entity: property
+                      operation: create
+                      property:
+                        id: customer_type
+                        name: Type de client
+                        question_id: q_customer_type
+                    - entity: question
+                      operation: update
+                      question:
+                        id: q_siret
+                        properties:
+                          customer_type: [Professionnel]
+              propriete_saisie:
+                summary: Créer une propriété dont la question n'existe pas encore
+                value:
+                  changes:
+                    - entity: property
+                      operation: create
+                      property:
+                        id: channel
+                        name: Canal
+                        values: [Web, Agence]
               reglage_objectif:
                 summary: Passer le niveau de qualification en approfondi
                 value:
@@ -2106,6 +2165,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConfiguredQuestion'
+        properties:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ConfiguredProperty'
+          description: |
+            Propriétés du domaine, dans leur ordre. **Présent seulement si le
+            domaine en définit** : une configuration sans propriété garde
+            exactement la réponse d'avant.
 
     DomainMetadata:
       type: object
@@ -2239,6 +2308,82 @@ components:
           description: Exactement une dimension.
         active:
           type: boolean
+        properties:
+          $ref: '#/components/schemas/QuestionPropertyValues'
+          description: |
+            Rangement de la question par propriété. **Présent seulement s'il est
+            non vide**, et seules les propriétés où la question est rangée y
+            figurent : une question absente d'une propriété est posée à tous
+            pour cette propriété.
+
+    ConfiguredProperty:
+      type: object
+      additionalProperties: false
+      required: [id, name, question_id, values]
+      description: |
+        Une caractéristique du visiteur qui décide quelles questions lui sont
+        posées, par exemple « Type de client ». Ses valeurs sont les libellés des
+        choix de la question reliée (`question_id`), ou une liste saisie à la
+        main tant que cette question n'existe pas.
+
+        La question reliée est indispensable : à l'enregistrement, Zelinqa lui
+        crée l'information de réussite qui lui manque ; elle reste active et son
+        information ne se supprime pas tant qu'elle est reliée. Elle ne se range
+        jamais dans sa propre propriété, et deux propriétés ne peuvent pas
+        s'attendre en boucle (la question reliée de l'une rangée dans l'autre et
+        inversement).
+
+        Tant que la publication ne prend pas encore les propriétés en compte, un
+        domaine qui en définit ne peut pas être publié : l'anomalie bloquante
+        `property_publication_unavailable` le signale.
+      properties:
+        id:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{1,128}$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Unique dans le domaine, sans tenir compte de la casse.
+        question_id:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 128
+          description: Question à choix dont les libellés sont les valeurs, `null` pour des valeurs saisies.
+        values:
+          type: array
+          minItems: 2
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/PropertyValue'
+          description: Valeurs effectives, dans l'ordre des choix de la question reliée ou de la saisie.
+
+    PropertyValue:
+      type: string
+      minLength: 1
+      maxLength: 60
+      pattern: '^[^|]+$'
+      description: |
+        Une valeur de propriété : un libellé, unique dans sa propriété sans tenir
+        compte de la casse. Le caractère `|` est réservé au séparateur de l'export
+        CSV.
+
+    QuestionPropertyValues:
+      type: object
+      maxProperties: 10
+      propertyNames:
+        pattern: '^[A-Za-z0-9_-]{1,128}$'
+      additionalProperties:
+        type: array
+        maxItems: 20
+        items:
+          $ref: '#/components/schemas/PropertyValue'
+      description: |
+        Identifiant de propriété → valeurs pour lesquelles la question est posée.
+        Pour un visiteur dont la valeur est connue, la question n'est posée que
+        si l'une de ses valeurs figure dans la liste ; tant que sa valeur est
+        inconnue, la question attend. Avec plusieurs propriétés, toutes doivent
+        correspondre.
 
     ConfiguredChoice:
       type: object
@@ -2282,7 +2427,10 @@ components:
 
     ConfigurationAuditResourceType:
       type: string
-      enum: [objective, dimension, success_information, question, configuration, api_key, domain]
+      enum: [objective, dimension, success_information, question, property, configuration, api_key, domain]
+      description: |
+        Des types de ressource peuvent s'ajouter avec de nouveaux objets de
+        configuration : un client doit afficher un type inconnu tel quel.
 
     ConfigurationAuditActor:
       type: object
@@ -2405,6 +2553,7 @@ components:
         - $ref: '#/components/schemas/DimensionChange'
         - $ref: '#/components/schemas/SuccessInformationChange'
         - $ref: '#/components/schemas/QuestionChange'
+        - $ref: '#/components/schemas/PropertyChange'
       discriminator:
         propertyName: entity
         mapping:
@@ -2412,6 +2561,7 @@ components:
           dimension: '#/components/schemas/DimensionChange'
           success_information: '#/components/schemas/SuccessInformationChange'
           question: '#/components/schemas/QuestionChange'
+          property: '#/components/schemas/PropertyChange'
 
     ObjectiveChange:
       type: object
@@ -2556,6 +2706,60 @@ components:
               maxLength: 128
             active:
               type: boolean
+            properties:
+              $ref: '#/components/schemas/QuestionPropertyValues'
+              description: |
+                Remplace le rangement des seules propriétés citées ; les autres
+                restent inchangées. Une liste vide rend la question posée à tous
+                pour cette propriété. Les valeurs sont reconnues sans tenir
+                compte de la casse.
+
+    PropertyChange:
+      type: object
+      additionalProperties: false
+      required: [entity, operation, property]
+      description: |
+        Crée, modifie ou supprime une propriété.
+
+        - `question_id` relie une question à choix : ses libellés deviennent les
+          valeurs, et l'information de réussite qui lui manque est créée dans le
+          même lot. Un choix renommé met à jour les rangements ; un choix
+          supprimé disparaît des rangements.
+        - `values` (2 à 20) seulement sans question reliée.
+        - Passer `question_id: null` sans `values` détache la question en
+          gardant ses libellés comme valeurs. Supprimer la question reliée a le
+          même effet. Son information de réussite reste en place ; un
+          avertissement le signale.
+        - Supprimer une propriété retire son rangement de toutes les questions.
+      properties:
+        entity:
+          type: string
+          const: property
+        operation:
+          type: string
+          enum: [create, update, delete]
+        property:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id:
+              type: string
+              pattern: '^[A-Za-z0-9_-]{1,128}$'
+            name:
+              type: string
+              minLength: 1
+              maxLength: 60
+            question_id:
+              type: [string, 'null']
+              minLength: 1
+              maxLength: 128
+            values:
+              type: array
+              minItems: 2
+              maxItems: 20
+              items:
+                $ref: '#/components/schemas/PropertyValue'
 
     ConfigurationChangesResponse:
       type: object
@@ -2675,7 +2879,16 @@ components:
             `success_information_without_active_question`,
             `success_information_only_in_optional_dimension`,
             `invalid_choice_mapping`, `duplicate_id`, `unknown_reference`,
-            `draft_revision_mismatch`.
+            `draft_revision_mismatch`, `property_limit_exceeded`,
+            `property_name_taken`, `property_values_invalid`,
+            `property_question_not_choice`, `property_question_taken`,
+            `property_unknown`, `property_value_unknown`,
+            `property_self_assignment`, `property_cycle`,
+            `property_question_inactive`,
+            `property_question_information_required`,
+            `property_choice_values_duplicated`,
+            `property_assignment_emptied`, `property_without_question`,
+            `property_publication_unavailable`.
 
             Un client doit afficher `message` et ne jamais présumer qu'il
             connaît tous les codes.
@@ -2684,7 +2897,11 @@ components:
           minLength: 1
         entity:
           type: string
-          enum: [objective, dimension, success_information, question]
+          enum: [objective, dimension, success_information, question, property]
+          description: |
+            Des valeurs peuvent s'ajouter avec de nouveaux objets de
+            configuration : un client doit afficher une entité inconnue telle
+            quelle.
         entity_id:
           type: string
           maxLength: 128
@@ -3302,6 +3519,65 @@ components:
               - id: choice_later
                 label: Plus tard
                 maps_to_value: plus_tard
+
+    ConfigurationAvecProprietes:
+      summary: Brouillon où une question n'est posée qu'aux professionnels
+      value:
+        request_id: req_1007
+        state: draft
+        configuration_version: null
+        draft_revision: 3
+        published_at: null
+        domain:
+          name: Assurance habitation
+        objective:
+          name: Qualifier une demande de devis
+          qualification_level: balanced
+          max_turns: 15
+          candidates_per_call: 1
+          order_strength: 0.35
+        dimensions:
+          - id: so_profil
+            name: Profil
+            order_position: 0
+            completion_role: blocking
+        success_informations:
+          - id: si_customer_type
+            label: Type de client
+            primary_question_id: q_customer_type
+            schema:
+              type: string
+              enum: [Particulier, Professionnel]
+        questions:
+          - id: q_customer_type
+            text: Êtes-vous un particulier ou un professionnel ?
+            type: single_choice
+            selection_mode: single
+            source: user
+            dimension_id: so_profil
+            active: true
+            choices:
+              - id: choice_part
+                label: Particulier
+                maps_to_value: Particulier
+              - id: choice_pro
+                label: Professionnel
+                maps_to_value: Professionnel
+          - id: q_siret
+            text: Quel est le numéro SIRET de votre entreprise ?
+            type: open
+            selection_mode: null
+            source: user
+            dimension_id: so_profil
+            active: true
+            choices: []
+            properties:
+              customer_type: [Professionnel]
+        properties:
+          - id: customer_type
+            name: Type de client
+            question_id: q_customer_type
+            values: [Particulier, Professionnel]
 
     PageDeQuestions:
       summary: Première page du corpus publié

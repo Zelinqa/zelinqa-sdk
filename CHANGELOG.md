@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0 — Unreleased
+
+- Configuration properties. A property is a characteristic of the visitor, such
+  as a customer type, whose values are the choice labels of a linked choice
+  question or values typed by hand. A question filed under property values is
+  asked only to visitors whose value matches. Additive: a domain without
+  properties reads exactly as before.
+- `applyChanges` / `apply_changes` accept the `property` entity (create, update,
+  delete) and a `properties` filing on question changes. Python adds
+  `PropertyChange` and `PropertyPatch`, checks the contract bounds before
+  sending, and keeps an explicit `question_id: None`, which detaches the linked
+  question.
+- The configuration and question reads carry `properties` only when the domain
+  defines some, and each question carries `properties` only when it is filed
+  under one. New `ConfiguredProperty` type in both SDKs; the field is optional
+  in TypeScript and `None` by default in Python.
+- `listQuestions`, `iterateQuestions` and `exportQuestionsCsv` (Python:
+  `list_questions`, `iter_questions`, `export_questions_csv`) accept the
+  `property_id` and `property_value` filters. The CSV export has one column per
+  property when the domain defines some.
+- `"property"` is a new value of `ConfigurationAuditResourceType` and of the
+  `ConfigurationIssue` entity.
+- Contract snapshot synchronized and TypeScript types regenerated. The guides
+  show how to create a property and file a question.
+
 ## 1.0.1 — 2026-09-29
 
 - Python: `StopReason` accepts `max_turns_reached`. When a session reaches

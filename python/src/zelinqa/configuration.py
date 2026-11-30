@@ -82,6 +82,8 @@ def _questions_params(
     search: str | None,
     limit: int | None,
     cursor: str | None,
+    property_id: str | None,
+    property_value: str | None,
     output_format: str | None = None,
 ) -> dict[str, str]:
     return query_params(
@@ -91,6 +93,8 @@ def _questions_params(
             "active": active,
             "type": type,
             "search": search,
+            "property_id": property_id,
+            "property_value": property_value,
             "limit": limit,
             "cursor": cursor,
             "format": output_format,
@@ -122,6 +126,9 @@ def _dump(model: ConfigurationChangesRequest | PublishRequest) -> dict[str, Any]
         for change, wire in zip(model.changes, payload["changes"], strict=True):
             if change.entity == "question" and "selection_mode" in change.question.model_fields_set:
                 wire["question"]["selection_mode"] = change.question.selection_mode
+            # An explicit ``question_id: null`` detaches the linked question.
+            if change.entity == "property" and "question_id" in change.property.model_fields_set:
+                wire["property"]["question_id"] = change.property.question_id
     return payload
 
 
@@ -194,7 +201,7 @@ class ZelinqaConfigurationClient:
     def get_configuration(
         self, *, state: ConfigurationState = "published"
     ) -> ConfigurationResponse:
-        """Read the objective, dimensions, success informations and questions."""
+        """Read the objective, dimensions, success informations, questions and properties."""
 
         attempt = self._executor.send(
             Request(method="GET", path=_CONFIGURATION, params=query_params({"state": state}))
@@ -211,8 +218,15 @@ class ZelinqaConfigurationClient:
         search: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        property_id: str | None = None,
+        property_value: str | None = None,
     ) -> QuestionListResponse:
-        """Read one cursor page of the question corpus."""
+        """Read one cursor page of the question corpus.
+
+        ``property_id`` keeps only the questions filed under that property;
+        ``property_value``, with ``property_id`` only, keeps those filed under
+        that value (ignoring case).
+        """
 
         attempt = self._executor.send(
             Request(
@@ -226,6 +240,8 @@ class ZelinqaConfigurationClient:
                     search=search,
                     limit=limit,
                     cursor=cursor,
+                    property_id=property_id,
+                    property_value=property_value,
                 ),
             )
         )
@@ -241,6 +257,8 @@ class ZelinqaConfigurationClient:
         search: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        property_id: str | None = None,
+        property_value: str | None = None,
     ) -> Iterator[ConfiguredQuestion]:
         """Walk every matching question, following the opaque cursor."""
 
@@ -254,6 +272,8 @@ class ZelinqaConfigurationClient:
                 search=search,
                 limit=limit,
                 cursor=next_cursor,
+                property_id=property_id,
+                property_value=property_value,
             )
             yield from page.questions
             if page.next_cursor is None:
@@ -268,8 +288,14 @@ class ZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        property_id: str | None = None,
+        property_value: str | None = None,
     ) -> str:
-        """Export the filtered corpus as ``text/csv``, cursor pagination ignored."""
+        """Export the filtered corpus as ``text/csv``, cursor pagination ignored.
+
+        When the domain defines properties, the export has one column per
+        property, named after it, with the question's values joined by ``|``.
+        """
 
         attempt = self._executor.send(
             Request(
@@ -283,6 +309,8 @@ class ZelinqaConfigurationClient:
                     search=search,
                     limit=None,
                     cursor=None,
+                    property_id=property_id,
+                    property_value=property_value,
                     output_format="csv",
                 ),
                 accept=CSV_ACCEPT,
@@ -432,7 +460,7 @@ class AsyncZelinqaConfigurationClient:
     async def get_configuration(
         self, *, state: ConfigurationState = "published"
     ) -> ConfigurationResponse:
-        """Read the objective, dimensions, success informations and questions."""
+        """Read the objective, dimensions, success informations, questions and properties."""
 
         attempt = await self._executor.send(
             Request(method="GET", path=_CONFIGURATION, params=query_params({"state": state}))
@@ -449,8 +477,15 @@ class AsyncZelinqaConfigurationClient:
         search: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        property_id: str | None = None,
+        property_value: str | None = None,
     ) -> QuestionListResponse:
-        """Read one cursor page of the question corpus."""
+        """Read one cursor page of the question corpus.
+
+        ``property_id`` keeps only the questions filed under that property;
+        ``property_value``, with ``property_id`` only, keeps those filed under
+        that value (ignoring case).
+        """
 
         attempt = await self._executor.send(
             Request(
@@ -464,6 +499,8 @@ class AsyncZelinqaConfigurationClient:
                     search=search,
                     limit=limit,
                     cursor=cursor,
+                    property_id=property_id,
+                    property_value=property_value,
                 ),
             )
         )
@@ -479,6 +516,8 @@ class AsyncZelinqaConfigurationClient:
         search: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        property_id: str | None = None,
+        property_value: str | None = None,
     ) -> AsyncIterator[ConfiguredQuestion]:
         """Walk every matching question, following the opaque cursor."""
 
@@ -492,6 +531,8 @@ class AsyncZelinqaConfigurationClient:
                 search=search,
                 limit=limit,
                 cursor=next_cursor,
+                property_id=property_id,
+                property_value=property_value,
             )
             for question in page.questions:
                 yield question
@@ -507,8 +548,14 @@ class AsyncZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        property_id: str | None = None,
+        property_value: str | None = None,
     ) -> str:
-        """Export the filtered corpus as ``text/csv``, cursor pagination ignored."""
+        """Export the filtered corpus as ``text/csv``, cursor pagination ignored.
+
+        When the domain defines properties, the export has one column per
+        property, named after it, with the question's values joined by ``|``.
+        """
 
         attempt = await self._executor.send(
             Request(
@@ -522,6 +569,8 @@ class AsyncZelinqaConfigurationClient:
                     search=search,
                     limit=None,
                     cursor=None,
+                    property_id=property_id,
+                    property_value=property_value,
                     output_format="csv",
                 ),
                 accept=CSV_ACCEPT,
