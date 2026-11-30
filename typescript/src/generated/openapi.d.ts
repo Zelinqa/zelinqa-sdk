@@ -16,6 +16,10 @@ export interface paths {
          * @description Renvoie les quatre objets configurés dans Zelinqa Studio : objectif,
          *     dimensions, informations de réussite et questions.
          *
+         *     Les propriétés (`properties`) n'apparaissent que si le domaine en
+         *     définit : une configuration sans propriété garde exactement la même
+         *     réponse.
+         *
          *     `state=published` (défaut) renvoie la configuration active et exige
          *     `configuration:read`. `state=draft` renvoie le brouillon en cours d'édition
          *     et exige `configuration:write`.
@@ -166,6 +170,12 @@ export interface paths {
          *     La pagination est par curseur opaque : passer `cursor` reçu dans
          *     `next_cursor` pour obtenir la page suivante. `next_cursor` vaut `null` sur
          *     la dernière page.
+         *
+         *     Quand le domaine définit des propriétés, l'export CSV ajoute une colonne
+         *     par propriété, dans leur ordre, après `active` : l'en-tête est le nom de
+         *     la propriété, la cellule les valeurs de rangement séparées par `|`, vide
+         *     pour une question posée à tous. Sans propriété, les colonnes restent
+         *     celles d'aujourd'hui.
          */
         get: operations["listConfigurationQuestions"];
         put?: never;
@@ -503,9 +513,13 @@ export interface components {
             id: string;
             type: components["schemas"]["ConfigurationAuditResourceType"];
         };
-        /** @enum {string} */
-        ConfigurationAuditResourceType: "objective" | "dimension" | "success_information" | "question" | "configuration" | "api_key" | "domain";
-        ConfigurationChange: components["schemas"]["ObjectiveChange"] | components["schemas"]["DimensionChange"] | components["schemas"]["SuccessInformationChange"] | components["schemas"]["QuestionChange"];
+        /**
+         * @description Des types de ressource peuvent s'ajouter avec de nouveaux objets de
+         *     configuration : un client doit afficher un type inconnu tel quel.
+         * @enum {string}
+         */
+        ConfigurationAuditResourceType: "objective" | "dimension" | "success_information" | "question" | "property" | "configuration" | "api_key" | "domain";
+        ConfigurationChange: components["schemas"]["ObjectiveChange"] | components["schemas"]["DimensionChange"] | components["schemas"]["SuccessInformationChange"] | components["schemas"]["QuestionChange"] | components["schemas"]["PropertyChange"];
         ConfigurationChangesRequest: {
             /** @description Opérations appliquées dans l'ordre, atomiquement. */
             changes: components["schemas"]["ConfigurationChange"][];
@@ -546,14 +560,28 @@ export interface components {
              *     `success_information_without_active_question`,
              *     `success_information_only_in_optional_dimension`,
              *     `invalid_choice_mapping`, `duplicate_id`, `unknown_reference`,
-             *     `draft_revision_mismatch`.
+             *     `draft_revision_mismatch`, `property_limit_exceeded`,
+             *     `property_name_taken`, `property_values_invalid`,
+             *     `property_question_not_choice`, `property_question_taken`,
+             *     `property_unknown`, `property_value_unknown`,
+             *     `property_self_assignment`, `property_cycle`,
+             *     `property_question_inactive`,
+             *     `property_question_information_required`,
+             *     `property_choice_values_duplicated`,
+             *     `property_assignment_emptied`, `property_without_question`,
+             *     `property_publication_unavailable`.
              *
              *     Un client doit afficher `message` et ne jamais présumer qu'il
              *     connaît tous les codes.
              */
             code: string;
-            /** @enum {string} */
-            entity?: "objective" | "dimension" | "success_information" | "question";
+            /**
+             * @description Des valeurs peuvent s'ajouter avec de nouveaux objets de
+             *     configuration : un client doit afficher une entité inconnue telle
+             *     quelle.
+             * @enum {string}
+             */
+            entity?: "objective" | "dimension" | "success_information" | "question" | "property";
             entity_id?: string;
             message: string;
         };
@@ -570,6 +598,12 @@ export interface components {
             /** @description Renseignée pour `draft`, à passer en `expected_draft_revision` lors de la publication. */
             draft_revision?: number | null;
             objective: components["schemas"]["Objective"];
+            /**
+             * @description Propriétés du domaine, dans leur ordre. **Présent seulement si le
+             *     domaine en définit** : une configuration sans propriété garde
+             *     exactement la réponse d'avant.
+             */
+            properties?: components["schemas"]["ConfiguredProperty"][];
             /** Format: date-time */
             published_at?: string | null;
             questions: components["schemas"]["ConfiguredQuestion"][];
@@ -588,6 +622,32 @@ export interface components {
             maps_to_value?: unknown;
         };
         /**
+         * @description Une caractéristique du visiteur qui décide quelles questions lui sont
+         *     posées, par exemple « Type de client ». Ses valeurs sont les libellés des
+         *     choix de la question reliée (`question_id`), ou une liste saisie à la
+         *     main tant que cette question n'existe pas.
+         *
+         *     La question reliée est indispensable : à l'enregistrement, Zelinqa lui
+         *     crée l'information de réussite qui lui manque ; elle reste active et son
+         *     information ne se supprime pas tant qu'elle est reliée. Elle ne se range
+         *     jamais dans sa propre propriété, et deux propriétés ne peuvent pas
+         *     s'attendre en boucle (la question reliée de l'une rangée dans l'autre et
+         *     inversement).
+         *
+         *     Tant que la publication ne prend pas encore les propriétés en compte, un
+         *     domaine qui en définit ne peut pas être publié : l'anomalie bloquante
+         *     `property_publication_unavailable` le signale.
+         */
+        ConfiguredProperty: {
+            id: string;
+            /** @description Unique dans le domaine, sans tenir compte de la casse. */
+            name: string;
+            /** @description Question à choix dont les libellés sont les valeurs, `null` pour des valeurs saisies. */
+            question_id: string | null;
+            /** @description Valeurs effectives, dans l'ordre des choix de la question reliée ou de la saisie. */
+            values: components["schemas"]["PropertyValue"][];
+        };
+        /**
          * @description Champs volontairement absents en V1 : `must_ask`, `requirement_policy`,
          *     `importance`, `editor_weight`, `cost_profile`, sensibilité, effort et
          *     `expected_answer_elements`. Une question devient nécessaire parce qu'elle est
@@ -600,6 +660,13 @@ export interface components {
             /** @description Exactement une dimension. */
             dimension_id: string;
             id: string;
+            /**
+             * @description Rangement de la question par propriété. **Présent seulement s'il est
+             *     non vide**, et seules les propriétés où la question est rangée y
+             *     figurent : une question absente d'une propriété est posée à tous
+             *     pour cette propriété.
+             */
+            properties?: components["schemas"]["QuestionPropertyValues"];
             /**
              * @description `null` pour une question ouverte ; `single` ou `multiple` pour une
              *     question avec choix. Distingue notamment les deux variantes semi-ouvertes.
@@ -974,6 +1041,41 @@ export interface components {
             objective: components["schemas"]["ObjectiveProgress"];
         };
         /**
+         * @description Crée, modifie ou supprime une propriété.
+         *
+         *     - `question_id` relie une question à choix : ses libellés deviennent les
+         *       valeurs, et l'information de réussite qui lui manque est créée dans le
+         *       même lot. Un choix renommé met à jour les rangements ; un choix
+         *       supprimé disparaît des rangements.
+         *     - `values` (2 à 20) seulement sans question reliée.
+         *     - Passer `question_id: null` sans `values` détache la question en
+         *       gardant ses libellés comme valeurs. Supprimer la question reliée a le
+         *       même effet. Son information de réussite reste en place ; un
+         *       avertissement le signale.
+         *     - Supprimer une propriété retire son rangement de toutes les questions.
+         */
+        PropertyChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            entity: "property";
+            /** @enum {string} */
+            operation: "create" | "update" | "delete";
+            property: {
+                id: string;
+                name?: string;
+                question_id?: string | null;
+                values?: components["schemas"]["PropertyValue"][];
+            };
+        };
+        /**
+         * @description Une valeur de propriété : un libellé, unique dans sa propriété sans tenir
+         *     compte de la casse. Le caractère `|` est réservé au séparateur de l'export
+         *     CSV.
+         */
+        PropertyValue: string;
+        /**
          * @description Aucun index `asked_ids`, `answered_ids` ou `refused_ids` n'est persisté ni
          *     exposé : ces ensembles se reconstruisent depuis `outcomes`.
          */
@@ -1069,6 +1171,13 @@ export interface components {
                 choices?: components["schemas"]["ConfiguredChoice"][];
                 dimension_id?: string;
                 id: string;
+                /**
+                 * @description Remplace le rangement des seules propriétés citées ; les autres
+                 *     restent inchangées. Une liste vide rend la question posée à tous
+                 *     pour cette propriété. Les valeurs sont reconnues sans tenir
+                 *     compte de la casse.
+                 */
+                properties?: components["schemas"]["QuestionPropertyValues"];
                 /** @enum {string|null} */
                 selection_mode?: "single" | "multiple" | null;
                 source?: components["schemas"]["QuestionSource"];
@@ -1113,6 +1222,16 @@ export interface components {
              * @enum {string}
              */
             source: "client" | "inferred";
+        };
+        /**
+         * @description Identifiant de propriété → valeurs pour lesquelles la question est posée.
+         *     Pour un visiteur dont la valeur est connue, la question n'est posée que
+         *     si l'une de ses valeurs figure dans la liste ; tant que sa valeur est
+         *     inconnue, la question attend. Avec plusieurs propriétés, toutes doivent
+         *     correspondre.
+         */
+        QuestionPropertyValues: {
+            [key: string]: components["schemas"]["PropertyValue"][];
         };
         /** @enum {string} */
         QuestionSelectionMode: "single" | "multiple";
@@ -1818,6 +1937,18 @@ export interface operations {
                  */
                 format?: "json" | "csv";
                 limit?: number;
+                /**
+                 * @description Ne garde que les questions rangées dans cette propriété (liste de
+                 *     valeurs non vide). Les questions posées à tous pour cette propriété
+                 *     sont exclues.
+                 */
+                property_id?: string;
+                /**
+                 * @description Avec `property_id` seulement : ne garde que les questions dont le
+                 *     rangement dans cette propriété contient cette valeur (sans tenir
+                 *     compte de la casse).
+                 */
+                property_value?: string;
                 /** @description Recherche textuelle simple sur le libellé de la question. */
                 search?: string;
                 /** @description `draft` exige `configuration:read` et `configuration:write`. */

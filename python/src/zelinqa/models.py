@@ -79,6 +79,7 @@ ConfigurationAuditResourceType: TypeAlias = (
         "dimension",
         "success_information",
         "question",
+        "property",
         "configuration",
         "api_key",
         "domain",
@@ -92,7 +93,7 @@ CompilationErrorCode: TypeAlias = (
     Literal["validation_failed", "llm_unavailable", "timeout", "internal_error"] | str
 )
 ConfigurationIssueEntity: TypeAlias = (
-    Literal["objective", "dimension", "success_information", "question"] | str
+    Literal["objective", "dimension", "success_information", "question", "property"] | str
 )
 ErrorCode: TypeAlias = (
     Literal[
@@ -120,6 +121,21 @@ DataValue: TypeAlias = bool | int | float | str | list[bool | int | float | str]
 
 #: Short correlation facts attached to a feedback. Never conversational content.
 MetadataValue: TypeAlias = str | int | float | bool | None
+
+#: Identifier of a property, as sent in a change or a question's ``properties``.
+_PropertyId: TypeAlias = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+
+#: One value of a property: a label, unique within its property ignoring case.
+#: ``|`` is reserved as the separator of the CSV export.
+PropertyValue: TypeAlias = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[^|]+$")]
+
+#: Property id → the values for which a question is asked. A question is asked to
+#: a visitor only when their value for every listed property is one of these
+#: values; an empty list asks it to everyone for that property.
+QuestionPropertyValues: TypeAlias = Annotated[
+    dict[_PropertyId, Annotated[list[PropertyValue], Field(max_length=20)]],
+    Field(max_length=10),
+]
 
 
 class ZelinqaRequestModel(BaseModel):
@@ -580,7 +596,12 @@ class ConfiguredChoice(ZelinqaResponseModel):
 
 
 class ConfiguredQuestion(ZelinqaResponseModel):
-    """A question of the corpus, as configured in Zelinqa Studio."""
+    """A question of the corpus, as configured in Zelinqa Studio.
+
+    ``properties`` maps a property id to the values for which the question is
+    asked. It is ``None`` when the question is filed under no property: it is
+    then asked to everyone.
+    """
 
     id: str
     text: str
@@ -590,6 +611,20 @@ class ConfiguredQuestion(ZelinqaResponseModel):
     choices: list[ConfiguredChoice]
     dimension_id: str
     active: bool
+    properties: dict[str, list[str]] | None = None
+
+
+class ConfiguredProperty(ZelinqaResponseModel):
+    """A visitor characteristic that decides which questions are asked.
+
+    Its ``values`` are the choice labels of the linked choice question
+    (``question_id``), or values typed by hand while ``question_id`` is ``None``.
+    """
+
+    id: str
+    name: str
+    question_id: str | None
+    values: list[str]
 
 
 class DomainMetadata(ZelinqaResponseModel):
@@ -599,7 +634,10 @@ class DomainMetadata(ZelinqaResponseModel):
 
 
 class ConfigurationResponse(ZelinqaResponseModel):
-    """The four objects configured in Zelinqa Studio."""
+    """The objects configured in Zelinqa Studio.
+
+    ``properties`` is ``None`` when the domain defines no property.
+    """
 
     request_id: str
     state: ConfigurationState
@@ -611,6 +649,7 @@ class ConfigurationResponse(ZelinqaResponseModel):
     dimensions: list[Dimension]
     success_informations: list[SuccessInformation]
     questions: list[ConfiguredQuestion]
+    properties: list[ConfiguredProperty] | None = None
 
 
 class QuestionListResponse(ZelinqaResponseModel):
@@ -746,7 +785,12 @@ class SuccessInformationChange(ZelinqaRequestModel):
 
 
 class QuestionPatch(ZelinqaRequestModel):
-    """Fields of a question a ``question`` change carries."""
+    """Fields of a question a ``question`` change carries.
+
+    ``properties`` replaces the filing of the listed properties only; the others
+    stay unchanged. An empty list asks the question to everyone for that
+    property.
+    """
 
     id: str = Field(min_length=1, max_length=128)
     text: str | None = Field(default=None, min_length=1, max_length=4000)
@@ -756,6 +800,7 @@ class QuestionPatch(ZelinqaRequestModel):
     choices: list[ConfiguredChoice] | None = Field(default=None, max_length=50)
     dimension_id: str | None = Field(default=None, min_length=1, max_length=128)
     active: bool | None = None
+    properties: QuestionPropertyValues | None = None
 
 
 class QuestionChange(ZelinqaRequestModel):
@@ -766,9 +811,38 @@ class QuestionChange(ZelinqaRequestModel):
     question: QuestionPatch
 
 
+class PropertyPatch(ZelinqaRequestModel):
+    """Fields of a property a ``property`` change carries.
+
+    Link a choice question with ``question_id``: its choice labels become the
+    values. Type ``values`` by hand only while no question is linked. Sending
+    ``question_id=None`` explicitly detaches the linked question and keeps its
+    labels as typed values.
+    """
+
+    id: _PropertyId
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    question_id: str | None = Field(default=None, min_length=1, max_length=128)
+    values: list[PropertyValue] | None = Field(default=None, min_length=2, max_length=20)
+
+    @model_validator(mode="after")
+    def _values_without_question(self) -> PropertyPatch:
+        if self.question_id is not None and self.values is not None:
+            raise ValueError("values are only accepted without question_id")
+        return self
+
+
+class PropertyChange(ZelinqaRequestModel):
+    """Create, update or delete a property."""
+
+    entity: Literal["property"] = "property"
+    operation: ChangeOperation
+    property: PropertyPatch
+
+
 #: One configuration operation, discriminated by ``entity``.
 ConfigurationChange: TypeAlias = Annotated[
-    ObjectiveChange | DimensionChange | SuccessInformationChange | QuestionChange,
+    ObjectiveChange | DimensionChange | SuccessInformationChange | QuestionChange | PropertyChange,
     Field(discriminator="entity"),
 ]
 
@@ -862,6 +936,7 @@ __all__ = [
     "ConfigurationResponse",
     "ConfigurationState",
     "ConfiguredChoice",
+    "ConfiguredProperty",
     "ConfiguredQuestion",
     "ContextUpdate",
     "ConversationMessage",
@@ -905,6 +980,9 @@ __all__ = [
     "PreviousTurn",
     "ProgressStatus",
     "ProgressView",
+    "PropertyChange",
+    "PropertyPatch",
+    "PropertyValue",
     "PublicQuestionState",
     "PublicTargetState",
     "PublishRequest",
@@ -914,6 +992,7 @@ __all__ = [
     "QuestionOutcome",
     "QuestionOutcomeRecord",
     "QuestionPatch",
+    "QuestionPropertyValues",
     "QuestionSelectionMode",
     "QuestionSource",
     "QuestionType",

@@ -1,11 +1,10 @@
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
-import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type NextResponse, ZelinqaClient } from "../src/index.js";
 import { at, jsonResponse, parseBody, recordFetch, sharedExample } from "./helpers.js";
+import { typecheckSnippet } from "./typecheck.js";
 
 const readmes = [
   new URL("../../README.md", import.meta.url),
@@ -69,31 +68,7 @@ it("keeps the npm and TypeScript quickstarts identical", () => {
 
 describe.each(readmes)("README example: %s", (url) => {
   it("typechecks the documented code with the SDK's public exports", () => {
-    const configPath = fileURLToPath(new URL("../tsconfig.json", import.meta.url));
-    const config = ts.readConfigFile(configPath, ts.sys.readFile);
-    expect(config.error).toBeUndefined();
-    const parsed = ts.parseJsonConfigFileContent(
-      config.config,
-      ts.sys,
-      fileURLToPath(new URL("../", import.meta.url)),
-    );
-    const path = fileURLToPath(new URL("./readme-example.ts", import.meta.url));
-    const options = {
-      ...parsed.options,
-      paths: { "@zelinqa/sdk": [fileURLToPath(new URL("../src/index.ts", import.meta.url))] },
-    };
-    const host = ts.createCompilerHost(options);
-    const originalSource = host.getSourceFile.bind(host);
-    host.getSourceFile = (file, languageVersion, onError, shouldCreateNewSourceFile) =>
-      file === path
-        ? ts.createSourceFile(file, example(url), languageVersion, true)
-        : originalSource(file, languageVersion, onError, shouldCreateNewSourceFile);
-    const program = ts.createProgram([path], options, host);
-    expect(
-      ts
-        .getPreEmitDiagnostics(program)
-        .map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")),
-    ).toEqual([]);
+    expect(typecheckSnippet(example(url), "readme-example.ts")).toEqual([]);
   });
 
   it("submits real text with the pending identifiers and current state version", async () => {

@@ -13,15 +13,19 @@ from typing import Any
 import httpx
 import pytest
 from spec_examples import (
+    CONFIGURATION_AVEC_PROPRIETES,
     CONFIGURATION_PUBLIEE,
     PAGE_DE_QUESTIONS,
     csv_export_example,
     operation_example,
+    request_example,
 )
 from zelinqa import (
     AsyncZelinqaConfigurationClient,
     ObjectiveChange,
     ObjectivePatch,
+    PropertyChange,
+    PropertyPatch,
     QuestionChange,
     QuestionPatch,
     SuccessInformationChange,
@@ -180,6 +184,48 @@ async def test_async_get_configuration() -> None:
     assert configuration.request_id == "req_1005"
 
 
+def test_a_configuration_without_properties_reads_as_before() -> None:
+    assert "properties" not in CONFIGURATION_PUBLIEE
+    recorder = Recorder(json_response(200, CONFIGURATION_PUBLIEE))
+    with sync_client(recorder) as client:
+        configuration = client.get_configuration()
+
+    assert configuration.properties is None
+    assert all(question.properties is None for question in configuration.questions)
+    assert "properties" not in configuration.model_dump(exclude_none=True)
+
+
+def test_get_configuration_reads_properties_and_filings() -> None:
+    recorder = Recorder(json_response(200, CONFIGURATION_AVEC_PROPRIETES))
+    with sync_client(recorder) as client:
+        configuration = client.get_configuration(state="draft")
+
+    assert configuration.properties is not None
+    (customer_type,) = configuration.properties
+    assert customer_type.id == "customer_type"
+    assert customer_type.name == "Type de client"
+    assert customer_type.question_id == "q_customer_type"
+    assert customer_type.values == ["Particulier", "Professionnel"]
+    questions = {question.id: question for question in configuration.questions}
+    assert questions["q_customer_type"].properties is None
+    assert questions["q_siret"].properties == {"customer_type": ["Professionnel"]}
+
+
+def test_a_property_with_typed_values_has_no_question() -> None:
+    payload = copy.deepcopy(CONFIGURATION_AVEC_PROPRIETES)
+    payload["properties"].append(
+        {"id": "channel", "name": "Canal", "question_id": None, "values": ["Web", "Agence"]}
+    )
+    recorder = Recorder(json_response(200, payload))
+    with sync_client(recorder) as client:
+        configuration = client.get_configuration(state="draft")
+
+    assert configuration.properties is not None
+    channel = configuration.properties[1]
+    assert channel.question_id is None
+    assert channel.values == ["Web", "Agence"]
+
+
 # ------------------------------------------------------------ list_questions
 
 
@@ -209,6 +255,29 @@ def test_list_questions_serialises_every_filter() -> None:
     assert page.total == 3
     assert page.next_cursor is None
     assert [question.id for question in page.questions] == ["q_style", "q_budget"]
+
+
+def test_list_questions_filters_by_property() -> None:
+    recorder = Recorder(json_response(200, PAGE_DE_QUESTIONS))
+    with sync_client(recorder) as client:
+        client.list_questions(property_id="customer_type", property_value="Professionnel")
+        client.list_questions(property_id="customer_type")
+
+    assert dict(recorder.requests[0].url.params) == {
+        "property_id": "customer_type",
+        "property_value": "Professionnel",
+    }
+    assert dict(recorder.requests[1].url.params) == {"property_id": "customer_type"}
+
+
+async def test_async_list_questions_filters_by_property() -> None:
+    recorder = Recorder(json_response(200, PAGE_DE_QUESTIONS))
+    async with async_client(recorder) as client:
+        await client.list_questions(property_id="customer_type", property_value="Professionnel")
+    assert dict(recorder.last.url.params) == {
+        "property_id": "customer_type",
+        "property_value": "Professionnel",
+    }
 
 
 def test_list_questions_sends_no_unset_filter() -> None:
@@ -258,6 +327,41 @@ def test_iter_questions_stops_on_an_empty_last_page() -> None:
     assert len(recorder.requests) == 1
 
 
+def test_iter_questions_keeps_the_property_filter_on_every_page() -> None:
+    first, second = PAGE_DE_QUESTIONS["questions"][:1], PAGE_DE_QUESTIONS["questions"][1:]
+    recorder = _paginated([_page(first, "cursor-2"), _page(second, None)])
+    with sync_client(recorder) as client:
+        questions = list(
+            client.iter_questions(property_id="customer_type", property_value="Professionnel")
+        )
+
+    assert len(questions) == 2
+    assert dict(recorder.requests[0].url.params) == {
+        "property_id": "customer_type",
+        "property_value": "Professionnel",
+    }
+    assert dict(recorder.requests[1].url.params) == {
+        "property_id": "customer_type",
+        "property_value": "Professionnel",
+        "cursor": "cursor-2",
+    }
+
+
+async def test_async_iter_questions_keeps_the_property_filter() -> None:
+    first, second = PAGE_DE_QUESTIONS["questions"][:1], PAGE_DE_QUESTIONS["questions"][1:]
+    recorder = _paginated([_page(first, "cursor-2"), _page(second, None)])
+    async with async_client(recorder) as client:
+        questions = [
+            question async for question in client.iter_questions(property_id="customer_type")
+        ]
+
+    assert len(questions) == 2
+    assert dict(recorder.requests[1].url.params) == {
+        "property_id": "customer_type",
+        "cursor": "cursor-2",
+    }
+
+
 async def test_async_iter_questions_follows_the_cursor() -> None:
     first, second = PAGE_DE_QUESTIONS["questions"][:1], PAGE_DE_QUESTIONS["questions"][1:]
     recorder = _paginated([_page(first, "cursor-2"), _page(second, None)])
@@ -282,6 +386,25 @@ def test_export_questions_csv_asks_for_text_csv() -> None:
         "format": "csv",
     }
     assert export.splitlines()[0] == "id,text,type,choices,dimension_id,active"
+
+
+def test_export_questions_csv_filters_by_property() -> None:
+    recorder = Recorder(csv_response(csv_export_example()))
+    with sync_client(recorder) as client:
+        client.export_questions_csv(property_id="customer_type", property_value="Particulier")
+
+    assert dict(recorder.last.url.params) == {
+        "property_id": "customer_type",
+        "property_value": "Particulier",
+        "format": "csv",
+    }
+
+
+async def test_async_export_questions_csv_filters_by_property() -> None:
+    recorder = Recorder(csv_response(csv_export_example()))
+    async with async_client(recorder) as client:
+        await client.export_questions_csv(property_id="customer_type")
+    assert dict(recorder.last.url.params) == {"property_id": "customer_type", "format": "csv"}
 
 
 async def test_async_export_questions_csv() -> None:
@@ -317,7 +440,9 @@ def test_list_audit_serialises_the_resource_type() -> None:
     recorder = Recorder(json_response(200, AUDIT_PAGE))
     with sync_client(recorder) as client:
         client.list_audit(resource_type="question", cursor="c1")
-    assert dict(recorder.last.url.params) == {"resource_type": "question", "cursor": "c1"}
+        client.list_audit(resource_type="property")
+    assert dict(recorder.requests[0].url.params) == {"resource_type": "question", "cursor": "c1"}
+    assert dict(recorder.requests[1].url.params) == {"resource_type": "property"}
 
 
 async def test_async_list_audit() -> None:
@@ -414,6 +539,163 @@ def test_apply_changes_rejects_an_invalid_batch_before_sending() -> None:
         with pytest.raises(ValueError, match="at least one field"):
             client.apply_changes([ObjectiveChange(objective=ObjectivePatch())])
     assert recorder.requests == []
+
+
+@pytest.mark.parametrize("label", ["propriete_et_rangement", "propriete_saisie"])
+def test_apply_changes_sends_the_documented_property_changes(label: str) -> None:
+    documented = request_example("/v1/configuration/changes", "post", label)
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(documented["changes"])
+    assert recorder.body() == documented
+
+
+def test_apply_changes_creates_a_property_and_files_a_question_with_typed_models() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(
+            [
+                PropertyChange(
+                    operation="create",
+                    property=PropertyPatch(
+                        id="customer_type", name="Customer type", question_id="q_customer_type"
+                    ),
+                ),
+                PropertyChange(
+                    operation="create",
+                    property=PropertyPatch(id="channel", name="Channel", values=["Web", "Store"]),
+                ),
+                QuestionChange(
+                    operation="update",
+                    question=QuestionPatch(
+                        id="q_company_number",
+                        properties={"customer_type": ["Business"], "channel": []},
+                    ),
+                ),
+            ],
+            expected_draft_revision=3,
+        )
+
+    assert recorder.body() == {
+        "expected_draft_revision": 3,
+        "changes": [
+            {
+                "entity": "property",
+                "operation": "create",
+                "property": {
+                    "id": "customer_type",
+                    "name": "Customer type",
+                    "question_id": "q_customer_type",
+                },
+            },
+            {
+                "entity": "property",
+                "operation": "create",
+                "property": {"id": "channel", "name": "Channel", "values": ["Web", "Store"]},
+            },
+            {
+                "entity": "question",
+                "operation": "update",
+                "question": {
+                    "id": "q_company_number",
+                    "properties": {"customer_type": ["Business"], "channel": []},
+                },
+            },
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {
+            "entity": "property",
+            "operation": "update",
+            "property": {"id": "customer_type", "question_id": None},
+        },
+        PropertyChange(
+            operation="update", property=PropertyPatch(id="customer_type", question_id=None)
+        ),
+    ],
+    ids=["mapping", "typed"],
+)
+def test_apply_changes_keeps_an_explicit_null_question_id(change: Any) -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes([change])
+    assert recorder.body()["changes"][0]["property"] == {"id": "customer_type", "question_id": None}
+
+
+def test_apply_changes_omits_an_unset_question_id() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(
+            [{"entity": "property", "operation": "update", "property": {"id": "p", "name": "P"}}]
+        )
+    assert recorder.body()["changes"][0]["property"] == {"id": "p", "name": "P"}
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (
+            {"id": "customer_type", "question_id": "q_customer_type", "values": ["A", "B"]},
+            "values are only accepted without question_id",
+        ),
+        ({"id": "channel", "values": ["Web"]}, "at least 2"),
+        ({"id": "channel", "values": ["Web|Store", "Phone"]}, "pattern"),
+        ({"id": "customer type"}, "pattern"),
+        ({"id": "channel", "name": "x" * 61}, "at most 60"),
+    ],
+)
+def test_apply_changes_rejects_an_invalid_property_before_sending(
+    change: dict[str, Any], message: str
+) -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        with pytest.raises(ValueError, match=message):
+            client.apply_changes(
+                [{"entity": "property", "operation": "create", "property": change}]
+            )
+    assert recorder.requests == []
+
+
+@pytest.mark.parametrize(
+    "properties",
+    [
+        {f"property_{index}": [] for index in range(11)},
+        {"customer_type": ["Business|Pro"]},
+        {"customer type": ["Business"]},
+    ],
+    ids=["too-many-properties", "separator-in-value", "invalid-id"],
+)
+def test_apply_changes_rejects_an_invalid_filing_before_sending(
+    properties: dict[str, list[str]],
+) -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        with pytest.raises(ValueError):
+            client.apply_changes(
+                [
+                    {
+                        "entity": "question",
+                        "operation": "update",
+                        "question": {"id": "q_company_number", "properties": properties},
+                    }
+                ]
+            )
+    assert recorder.requests == []
+
+
+async def test_async_apply_changes_sends_a_property_change() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    async with async_client(recorder) as client:
+        await client.apply_changes(
+            [{"entity": "property", "operation": "delete", "property": {"id": "customer_type"}}]
+        )
+    assert recorder.body()["changes"] == [
+        {"entity": "property", "operation": "delete", "property": {"id": "customer_type"}}
+    ]
 
 
 async def test_async_apply_changes() -> None:

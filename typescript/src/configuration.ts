@@ -42,6 +42,8 @@ function questionsQuery(
     active: query?.active,
     type: query?.type,
     search: query?.search,
+    property_id: query?.property_id,
+    property_value: query?.property_value,
     limit: query?.limit,
     cursor: query?.cursor,
     ...overrides,
@@ -83,8 +85,9 @@ export class ZelinqaConfigurationClient {
   }
 
   /**
-   * `GET /v1/configuration` — objective, dimensions, success informations and
-   * questions. `state: "draft"` requires `configuration:write`.
+   * `GET /v1/configuration` — objective, dimensions, success informations,
+   * questions and, when the domain defines some, properties. `state: "draft"`
+   * requires `configuration:write`.
    */
   public async getConfiguration(
     query?: GetConfigurationQuery,
@@ -139,7 +142,8 @@ export class ZelinqaConfigurationClient {
 
   /**
    * `GET /v1/configuration/questions?format=csv` — the whole filtered corpus as
-   * `text/csv`; includes question source and selection mode.
+   * `text/csv`; includes question source and selection mode, and one column per
+   * property when the domain defines some.
    */
   public async exportQuestionsCsv(
     query?: ListQuestionsQuery,

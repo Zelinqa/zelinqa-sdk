@@ -274,6 +274,66 @@ out: a failed compilation is an editorial outcome, not an SDK failure, so inspec
 (`code`, `message`, `entity`, `entity_id`, `change_index`) so a UI can show them
 all at once. Display `message`; never assume you know every `code`.
 
+### Asking a question to some visitors only
+
+A property is a characteristic of the visitor, such as "Customer type" with the
+values Individual and Business. Its values are the choice labels of a linked
+choice question, or values typed by hand (`values`) while that question does not
+exist yet. File a question under property values, and Zelinqa asks it only to
+visitors whose value matches:
+
+- while the visitor's value is unknown, the question waits;
+- with several properties, every one of them must match;
+- a question filed under no property is asked to everyone.
+
+The linked question is required and is asked first. If it has no success
+information yet, Zelinqa creates one in the same batch of changes.
+
+```ts
+import { ZelinqaConfigurationClient } from "@zelinqa/sdk";
+
+const configuration = new ZelinqaConfigurationClient({
+  apiKey: process.env.ZELINQA_CONFIGURATION_KEY ?? "",
+});
+
+await configuration.applyChanges({
+  changes: [
+    {
+      entity: "property",
+      operation: "create",
+      // q_customer_type is a choice question: Individual, Business.
+      property: { id: "customer_type", name: "Customer type", question_id: "q_customer_type" },
+    },
+    {
+      entity: "question",
+      operation: "update",
+      question: { id: "q_company_number", properties: { customer_type: ["Business"] } },
+    },
+  ],
+});
+
+const page = await configuration.listQuestions({
+  state: "draft",
+  property_id: "customer_type",
+  property_value: "Business",
+});
+console.log(page.questions.map((question) => question.id)); // ["q_company_number"]
+```
+
+- A question's `properties` replaces the filing of the properties it lists; the
+  others stay unchanged. An empty list asks the question to everyone for that
+  property.
+- Renaming a choice of the linked question updates the filings, and deleting a
+  choice removes that value from them. Deleting the linked question, or sending
+  `question_id: null`, keeps its labels as typed values.
+- `getConfiguration()` returns `properties` only when the domain defines some,
+  and a question carries `properties` only when it is filed under one: both are
+  absent otherwise. `exportQuestionsCsv()` then adds one column per property,
+  named after it, with the values joined by `|`.
+- Limits: up to 10 properties per domain and 2 to 20 values per property; names
+  and values are 1 to 60 characters long and unique ignoring case; a value
+  cannot contain `|`.
+
 ## Errors
 
 SDK HTTP, connection and compilation errors derive from `ZelinqaError`.

@@ -302,6 +302,62 @@ from zelinqa import QuestionChange, QuestionPatch
 studio.apply_changes([QuestionChange(operation="update", question=QuestionPatch(id="q_style", active=False))])
 ```
 
+### Asking a question to some visitors only
+
+A property is a characteristic of the visitor, such as "Customer type" with the
+values Individual and Business. Its values are the choice labels of a linked
+choice question, or values typed by hand (`values`) while that question does not
+exist yet. File a question under property values, and Zelinqa asks it only to
+visitors whose value matches:
+
+- while the visitor's value is unknown, the question waits;
+- with several properties, every one of them must match;
+- a question filed under no property is asked to everyone.
+
+The linked question is required and is asked first. If it has no success
+information yet, Zelinqa creates one in the same batch of changes.
+
+```python
+from zelinqa import ZelinqaConfigurationClient
+
+with ZelinqaConfigurationClient() as studio:
+    studio.apply_changes(
+        [
+            {
+                "entity": "property",
+                "operation": "create",
+                "property": {
+                    "id": "customer_type",
+                    "name": "Customer type",
+                    "question_id": "q_customer_type",  # choices: Individual, Business
+                },
+            },
+            {
+                "entity": "question",
+                "operation": "update",
+                "question": {"id": "q_company_number", "properties": {"customer_type": ["Business"]}},
+            },
+        ]
+    )
+
+    page = studio.list_questions(state="draft", property_id="customer_type", property_value="Business")
+    print([question.id for question in page.questions])        # ['q_company_number']
+```
+
+- A question's `properties` replaces the filing of the properties it lists; the
+  others stay unchanged. An empty list asks the question to everyone for that
+  property.
+- Renaming a choice of the linked question updates the filings, and deleting a
+  choice removes that value from them. Deleting the linked question, or sending
+  `"question_id": None`, keeps its labels as typed values.
+- `get_configuration()` returns `properties` only when the domain defines some,
+  and a question carries `properties` only when it is filed under one: both are
+  `None` otherwise. `export_questions_csv()` then adds one column per property,
+  named after it, with the values joined by `|`.
+- Limits: up to 10 properties per domain and 2 to 20 values per property; names
+  and values are 1 to 60 characters long and unique ignoring case; a value
+  cannot contain `|`.
+
 ## Errors
 
 Every exception derives from `ZelinqaError`. The business envelope `code` decides
