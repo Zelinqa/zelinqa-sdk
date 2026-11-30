@@ -8,14 +8,15 @@
   asked only to visitors whose value matches. Additive: a domain without
   properties reads exactly as before.
 - `applyChanges` / `apply_changes` accept the `property` entity (create, update,
-  delete) and a `properties` filing on question changes. Python adds
-  `PropertyChange` and `PropertyPatch`, checks the contract bounds before
-  sending, and keeps an explicit `question_id: None`, which detaches the linked
-  question.
+  delete) and a `properties` filing on question changes. Python checks the
+  contract bounds before sending and keeps an explicit `question_id: None`,
+  which detaches the linked question.
 - The configuration and question reads carry `properties` only when the domain
   defines some, and each question carries `properties` only when it is filed
-  under one. New `ConfiguredProperty` type in both SDKs; the field is optional
-  in TypeScript and `None` by default in Python.
+  under one. The field is optional in TypeScript and `None` by default in
+  Python.
+- New exported types: `ConfiguredProperty`, `PropertyChange`, `PropertyValue`
+  and `QuestionPropertyValues` in both SDKs, plus `PropertyPatch` in Python.
 - `listQuestions`, `iterateQuestions` and `exportQuestionsCsv` (Python:
   `list_questions`, `iter_questions`, `export_questions_csv`) accept the
   `property_id` and `property_value` filters. The CSV export has one column per
