@@ -67,6 +67,8 @@ session reaches `max_turns`, the decision has `action == "stop"` and
 ## What you can do
 
 - Run conversations, resume sessions, add context and record business feedback.
+- Pass visitor attributes, such as a customer type, so that only the questions
+  filed for that visitor are asked.
 - Use `AsyncZelinqaClient` with `await` for asynchronous applications.
 - Read questions, edit drafts and publish with `ZelinqaConfigurationClient`
   and the corresponding configuration scopes.
@@ -75,7 +77,7 @@ session reaches `max_turns`, the decision has `action == "stop"` and
 ## Learn more
 
 - [Documentation and API reference](https://docs.zelinqa.ai)
-- [Python guide: choices, async, configuration and errors](https://github.com/Zelinqa/zelinqa-sdk/blob/main/python/docs/usage.md)
+- [Python guide: choices, async, configuration, visitor attributes and errors](https://github.com/Zelinqa/zelinqa-sdk/blob/main/python/docs/usage.md)
 - [Changelog](https://github.com/Zelinqa/zelinqa-sdk/blob/main/CHANGELOG.md)
 - [Report an issue](https://github.com/Zelinqa/zelinqa-sdk/issues)
 

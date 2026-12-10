@@ -129,7 +129,8 @@ await session.submitFeedback({
 ```
 
 The handle exposes `id`, `stateVersion`, `state` (the last full `SessionState`),
-and `pendingDecision`. `refresh()` re-reads the session — after a crash, that is
+and `pendingDecision`; `setAttributes()` updates visitor attributes (see
+[Visitor attributes](#visitor-attributes)). `refresh()` re-reads the session — after a crash, that is
 all you need: the pending decision comes back with its exact candidates, so no
 resume token exists or is needed.
 
@@ -298,6 +299,112 @@ out: a failed compilation is an editorial outcome, not an SDK failure, so inspec
 `ZelinqaConfigurationValidationError`, with every issue grouped in `error.issues`
 (`code`, `message`, `entity`, `entity_id`, `change_index`) so a UI can show them
 all at once. Display `message`; never assume you know every `code`.
+
+## Visitor attributes
+
+An attribute is a characteristic of the visitor, such as a customer type, that
+decides which questions are asked. Its values are the choice labels of a linked
+choice question, its sorting question. A question filed under some values is
+asked only to visitors whose value matches; a question filed under none is
+asked to everyone. A domain without attributes works exactly as before.
+
+### In a conversation
+
+Give the attributes your system already knows when the session starts, and
+update them when you learn them later. Keys are attribute ids or names; values
+are a choice label (or its `maps_to_value`) of the sorting question, ignoring
+case and extra spaces. An array of labels is accepted only when the sorting
+question is multiple choice.
+
+```ts
+import { ZelinqaClient } from "@zelinqa/sdk";
+
+const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_RUNTIME_KEY ?? "" });
+
+// The CRM knows the customer type: the sorting question is never asked.
+const session = await runtime.startSession({
+  client_reference: "crm-lead-8844",
+  attributes: { "Customer type": "Business" },
+});
+await session.next(); // the first question
+
+// Learned later, outside the conversation: no turn is consumed.
+const state = await session.setAttributes({ customer_type: "Individual" });
+console.log(state.versions.state_version === session.stateVersion);
+```
+
+`setAttributes()` sends `client_updates.attributes` to `applyEvents` with the
+tracked `state_version`; the effect is that of an answer to the sorting
+question, and the pending decision is recomputed. To send attributes with a
+turn, pass `client_updates: { attributes }` to `next()`. With explicit versions,
+pass `attributes` to `createSession()` and `client_updates: { attributes }` to
+`applyEvents()`.
+
+An attribute the domain does not define raises `ZelinqaAttributeUnknownError`
+(`details.known_attributes`); a value that matches no choice raises
+`ZelinqaAttributeValueUnknownError` (`details.allowed_values`). Nothing is
+applied in either case.
+
+### In the configuration
+
+Attributes are created, updated and deleted with `applyChanges`, like the other
+elements. Give an `id` when another change of the same batch refers to the
+element; otherwise leave it out and read the generated one from `created`.
+
+```ts
+import { ZelinqaConfigurationClient } from "@zelinqa/sdk";
+
+const configuration = new ZelinqaConfigurationClient({
+  apiKey: process.env.ZELINQA_CONFIGURATION_KEY ?? "",
+});
+
+const applied = await configuration.applyChanges({
+  changes: [
+    // Values: the choice labels of the linked question.
+    {
+      entity: "attribute",
+      operation: "create",
+      attribute: { id: "customer_type", name: "Customer type", question_id: "q_customer_type" },
+    },
+    // Ask this question to business customers only.
+    {
+      entity: "question",
+      operation: "update",
+      question: { id: "q_company_number", attribute_values: { customer_type: ["Business"] } },
+    },
+    // No question yet: values typed by hand, id generated.
+    {
+      entity: "attribute",
+      operation: "create",
+      attribute: { name: "Channel", values: ["Web", "Branch"] },
+    },
+  ],
+});
+for (const element of applied.created ?? []) {
+  console.log(element.change_index, element.entity);
+}
+
+const page = await configuration.listQuestions({
+  state: "draft",
+  attribute_id: "customer_type",
+  attribute_value: "Business",
+});
+console.log(page.questions.map((question) => question.id));
+```
+
+- An attribute with typed values receives its sorting question at publication.
+  `question_id: null` in an update detaches the linked question and keeps its
+  labels as typed values; deleting an attribute removes it from every question.
+- `attribute_values` on a question replaces its filing for the listed attributes
+  only; an empty array asks it to everyone for that attribute. On a dimension, it
+  reserves the dimension to those values.
+- `getConfiguration()` returns `attributes` (absent when the domain defines
+  none), and each question and dimension its `attribute_values`.
+- `listQuestions`, `iterateQuestions` and `exportQuestionsCsv` accept
+  `attribute_id`, `attribute_value` and `include_unassigned`. With
+  `include_unassigned: true`, the list also keeps the questions asked to
+  everyone: what a visitor with that value can be asked, as far as this
+  attribute goes. The CSV export has one column per attribute.
 
 ## Errors
 

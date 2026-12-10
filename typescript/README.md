@@ -174,7 +174,7 @@ A few rules the engine enforces:
 <tr>
 <td width="33%" valign="top"><strong>Run conversations</strong><br>Start a session, send replies, read the next question and the progress of every dimension.</td>
 <td width="33%" valign="top"><strong>Resume after a restart</strong><br>Store the session id and pick the conversation up where it stopped, with the same handle.</td>
-<td width="33%" valign="top"><strong>Add what you already know</strong><br>Pass CRM data as confirmed information or a context summary, without asking the person again.</td>
+<td width="33%" valign="top"><strong>Add what you already know</strong><br>Pass CRM data as confirmed information, visitor attributes such as a customer type, or a context summary, without asking the person again.</td>
 </tr>
 <tr>
 <td valign="top"><strong>Record outcomes</strong><br>Submit the business result at the end so every conversation can be reviewed against what it produced.</td>
@@ -188,8 +188,8 @@ A few rules the engine enforces:
 | Resource | Where |
 |---|---|
 | Getting started, concepts and API reference | [docs.zelinqa.ai](https://docs.zelinqa.ai) |
-| Python guide: sessions, async, configuration, errors | [`python/docs/usage.md`](python/docs/usage.md) |
-| TypeScript guide: sessions, configuration, errors, compiler setup | [`typescript/docs/usage.md`](typescript/docs/usage.md) |
+| Python guide: sessions, async, configuration, visitor attributes, errors | [`python/docs/usage.md`](python/docs/usage.md) |
+| TypeScript guide: sessions, configuration, visitor attributes, errors, compiler setup | [`typescript/docs/usage.md`](typescript/docs/usage.md) |
 | REST API reference | [docs.zelinqa.ai/en/integrations/rest-api](https://docs.zelinqa.ai/en/integrations/rest-api) |
 | OpenAPI contract used to generate the types | [`openapi/`](openapi/) |
 | Changelog | [`CHANGELOG.md`](CHANGELOG.md) |
