@@ -155,6 +155,16 @@ export interface ListQuestionsQuery {
   readonly active?: boolean;
   readonly type?: QuestionType;
   readonly search?: string;
+  /** Keeps the questions filed under this attribute. */
+  readonly attribute_id?: string;
+  /** With `attribute_id`: keeps the questions filed under this value (case-insensitive). */
+  readonly attribute_value?: string;
+  /**
+   * With `attribute_id` and `attribute_value`: also keeps the questions asked to
+   * everyone for this attribute, i.e. what a visitor with that value can be asked
+   * as far as this attribute goes.
+   */
+  readonly include_unassigned?: boolean;
   readonly limit?: number;
   readonly cursor?: string;
 }
