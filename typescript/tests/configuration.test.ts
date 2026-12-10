@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type CompilationStatus,
   type ConfigurationChangesRequest,
+  type ConfigurationCreatedElement,
   VERSION,
   ZelinqaAuthenticationError,
   ZelinqaCompilationInProgressError,
@@ -314,6 +315,79 @@ describe("ZelinqaConfigurationClient.applyChanges", () => {
     expect(parseBody(at(recorder.requests, 0))).toEqual(
       requestExample("/v1/configuration/changes", "post", "attribut_et_rangement"),
     );
+  });
+
+  it("creates elements without ids and exposes the generated ones", async () => {
+    const recorder = recordFetch([() => jsonResponse(CHANGES_RESPONSE)]);
+    // Type-checked: `id` is optional on every created element and choice.
+    const body: ConfigurationChangesRequest = {
+      changes: [
+        {
+          entity: "question",
+          operation: "create",
+          question: {
+            text: "Quel est votre budget ?",
+            type: "single_choice",
+            dimension_id: "so_budget",
+            choices: [{ label: "Moins de 1 000 €" }, { label: "Plus de 1 000 €" }],
+          },
+        },
+      ],
+    };
+
+    const response = await client(recorder.fetch).applyChanges(body);
+
+    const sent = parseBody(at(recorder.requests, 0));
+    expect(sent).toEqual(
+      requestExample("/v1/configuration/changes", "post", "question_sans_identifiant"),
+    );
+    expect(JSON.stringify(sent)).not.toContain('"id"');
+    const created: readonly ConfigurationCreatedElement[] = response.created ?? [];
+    expect(created.map(({ entity, id, change_index }) => [entity, id, change_index])).toEqual([
+      ["question", "q_delivery_window", 0],
+      ["success_information", "delivery_window", 1],
+    ]);
+    expect(at(created, 0).choices?.map(({ id, label }) => [id, label])).toEqual([
+      ["choice_1m", "Dans le mois"],
+      ["choice_3m", "Dans les trois mois"],
+      ["choice_later", "Plus tard"],
+    ]);
+    expect(at(created, 1).choices).toBeUndefined();
+  });
+
+  it("creates dimensions, success informations and attributes without ids", async () => {
+    const recorder = recordFetch([() => jsonResponse(CHANGES_RESPONSE)]);
+    const body: ConfigurationChangesRequest = {
+      changes: [
+        { entity: "dimension", operation: "create", dimension: { name: "Budget" } },
+        {
+          entity: "success_information",
+          operation: "create",
+          success_information: { label: "Budget annuel", primary_question_id: "q_budget" },
+        },
+        {
+          entity: "attribute",
+          operation: "create",
+          attribute: { name: "Canal", values: ["Web", "Agence"] },
+        },
+      ],
+    };
+
+    await client(recorder.fetch).applyChanges(body);
+
+    expect(parseBody(at(recorder.requests, 0))).toEqual(body);
+  });
+
+  it("reads a replayed response recorded without created", async () => {
+    const { created: _created, ...replay } = CHANGES_RESPONSE;
+    const recorder = recordFetch([() => jsonResponse(replay)]);
+
+    const response = await client(recorder.fetch).applyChanges({
+      changes: [{ entity: "question", operation: "delete", question: { id: "q_old" } }],
+    });
+
+    expect(response.created).toBeUndefined();
+    expect(response.draft_revision).toBe(42);
   });
 
   it("reuses the same Idempotency-Key across retries", async () => {

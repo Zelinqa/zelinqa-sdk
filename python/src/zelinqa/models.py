@@ -20,7 +20,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 # --------------------------------------------------------------------- enums
 #
@@ -91,6 +91,9 @@ AuditOrigin: TypeAlias = Literal["public_api", "studio_jwt"] | str
 CompilationStatusValue: TypeAlias = Literal["queued", "running", "succeeded", "failed"] | str
 CompilationErrorCode: TypeAlias = (
     Literal["validation_failed", "llm_unavailable", "timeout", "internal_error"] | str
+)
+ConfigurationCreatedEntity: TypeAlias = (
+    Literal["dimension", "question", "success_information", "attribute"] | str
 )
 ConfigurationIssueEntity: TypeAlias = (
     Literal["objective", "dimension", "success_information", "question", "attribute"] | str
@@ -616,11 +619,37 @@ class SuccessInformation(ZelinqaResponseModel):
 
 
 class ConfiguredChoice(ZelinqaResponseModel):
-    """A configured choice. Shared by the configuration read and the changes."""
+    """A configured choice, as read from the configuration."""
 
     id: str
     label: str
     maps_to_value: Any = None
+
+
+class ConfiguredChoiceInput(ZelinqaRequestModel):
+    """A choice sent in a ``question`` change.
+
+    Without ``id``, the choice keeps the id of the choice with the same label in
+    the updated question, or Zelinqa generates one. Send the ``id`` to rename a
+    choice.
+    """
+
+    id: str | None = Field(default=None, min_length=1, max_length=128)
+    label: str = Field(min_length=1, max_length=500)
+    maps_to_value: Any = None
+
+
+def _choice_kind(value: Any) -> str:
+    return "read" if isinstance(value, ConfiguredChoice) else "input"
+
+
+#: A choice of a ``question`` change. A mapping is validated as a bounded
+#: :class:`ConfiguredChoiceInput`; a :class:`ConfiguredChoice` read from the
+#: configuration is sent back as is.
+_ChoiceInput: TypeAlias = Annotated[
+    Annotated[ConfiguredChoiceInput, Tag("input")] | Annotated[ConfiguredChoice, Tag("read")],
+    Discriminator(_choice_kind),
+]
 
 
 class ConfiguredQuestion(ZelinqaResponseModel):
@@ -749,6 +778,11 @@ class ConfigurationIssue(ZelinqaResponseModel):
     change_index: int | None = None
 
 
+def _require_id_unless_create(operation: str, element_id: str | None, field: str) -> None:
+    if operation != "create" and element_id is None:
+        raise ValueError(f"{field}.id is required to {operation} an element")
+
+
 class ObjectivePatch(ZelinqaRequestModel):
     """Fields of the objective an ``objective`` change may update."""
 
@@ -775,9 +809,14 @@ class ObjectiveChange(ZelinqaRequestModel):
 
 
 class DimensionPatch(ZelinqaRequestModel):
-    """Fields of a dimension a ``dimension`` change carries."""
+    """Fields of a dimension a ``dimension`` change carries.
 
-    id: str = Field(min_length=1, max_length=128)
+    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    returns it in :attr:`ConfigurationChangesResponse.created`. It is required
+    on ``update`` and ``delete``, and never changes after creation.
+    """
+
+    id: str | None = Field(default=None, min_length=1, max_length=128)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     order_position: int | None = Field(default=None, ge=0)
     completion_role: CompletionRole | None = None
@@ -791,15 +830,24 @@ class DimensionChange(ZelinqaRequestModel):
     operation: ChangeOperation
     dimension: DimensionPatch
 
+    @model_validator(mode="after")
+    def _id_unless_create(self) -> DimensionChange:
+        _require_id_unless_create(self.operation, self.dimension.id, "dimension")
+        return self
+
 
 class SuccessInformationPatch(ZelinqaRequestModel):
     """Fields of a success information a change carries.
 
     ``json_schema`` is serialised as ``schema``, like
     :class:`SuccessInformation`.
+
+    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    returns it in :attr:`ConfigurationChangesResponse.created`. It is required
+    on ``update`` and ``delete``, and never changes after creation.
     """
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str | None = Field(default=None, min_length=1, max_length=128)
     label: str | None = Field(default=None, min_length=1, max_length=200)
     json_schema: dict[str, Any] | None = Field(default=None, alias="schema")
     primary_question_id: str | None = Field(default=None, min_length=1, max_length=128)
@@ -812,16 +860,32 @@ class SuccessInformationChange(ZelinqaRequestModel):
     operation: ChangeOperation
     success_information: SuccessInformationPatch
 
+    @model_validator(mode="after")
+    def _id_unless_create(self) -> SuccessInformationChange:
+        _require_id_unless_create(
+            self.operation, self.success_information.id, "success_information"
+        )
+        return self
+
 
 class QuestionPatch(ZelinqaRequestModel):
-    """Fields of a question a ``question`` change carries."""
+    """Fields of a question a ``question`` change carries.
 
-    id: str = Field(min_length=1, max_length=128)
+    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    returns it in :attr:`ConfigurationChangesResponse.created`. It is required
+    on ``update`` and ``delete``, and never changes after creation.
+
+    ``choices`` takes :class:`ConfiguredChoiceInput` values, whose ``id`` is
+    optional too. A :class:`ConfiguredChoice` read from the configuration is
+    accepted as is.
+    """
+
+    id: str | None = Field(default=None, min_length=1, max_length=128)
     text: str | None = Field(default=None, min_length=1, max_length=4000)
     type: QuestionType | None = None
     selection_mode: QuestionSelectionMode | None = None
     source: QuestionSource | None = None
-    choices: list[ConfiguredChoice] | None = Field(default=None, max_length=50)
+    choices: list[_ChoiceInput] | None = Field(default=None, max_length=50)
     dimension_id: str | None = Field(default=None, min_length=1, max_length=128)
     active: bool | None = None
     attribute_values: AttributeValues | None = None
@@ -834,6 +898,11 @@ class QuestionChange(ZelinqaRequestModel):
     operation: ChangeOperation
     question: QuestionPatch
 
+    @model_validator(mode="after")
+    def _id_unless_create(self) -> QuestionChange:
+        _require_id_unless_create(self.operation, self.question.id, "question")
+        return self
+
 
 class AttributePatch(ZelinqaRequestModel):
     """Fields of an attribute an ``attribute`` change carries.
@@ -842,9 +911,13 @@ class AttributePatch(ZelinqaRequestModel):
     values. Type ``values`` by hand only while no question is linked. Sending
     ``question_id=None`` explicitly detaches the linked question and keeps its
     labels as typed values.
+
+    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    returns it in :attr:`ConfigurationChangesResponse.created`. It is required
+    on ``update`` and ``delete``, and never changes after creation.
     """
 
-    id: _AttributeId
+    id: _AttributeId | None = None
     name: str | None = Field(default=None, min_length=1, max_length=60)
     question_id: str | None = Field(default=None, min_length=1, max_length=128)
     values: list[AttributeValue] | None = Field(default=None, min_length=2, max_length=20)
@@ -863,6 +936,11 @@ class AttributeChange(ZelinqaRequestModel):
     operation: ChangeOperation
     attribute: AttributePatch
 
+    @model_validator(mode="after")
+    def _id_unless_create(self) -> AttributeChange:
+        _require_id_unless_create(self.operation, self.attribute.id, "attribute")
+        return self
+
 
 #: One configuration operation, discriminated by ``entity``.
 ConfigurationChange: TypeAlias = Annotated[
@@ -878,13 +956,39 @@ class ConfigurationChangesRequest(ZelinqaRequestModel):
     changes: list[ConfigurationChange] = Field(min_length=1, max_length=500)
 
 
+class ConfigurationCreatedChoice(ZelinqaResponseModel):
+    """A choice of a created question, with its id."""
+
+    id: str
+    label: str
+
+
+class ConfigurationCreatedElement(ZelinqaResponseModel):
+    """An element created by a batch of changes, with its id, given or generated.
+
+    ``change_index`` is the position of the operation in ``changes``.
+    ``choices`` lists the choices of a created question, in the order sent.
+    """
+
+    entity: ConfigurationCreatedEntity
+    id: str
+    change_index: int
+    choices: list[ConfigurationCreatedChoice] | None = None
+
+
 class ConfigurationChangesResponse(ZelinqaResponseModel):
-    """New draft revision after a batch of changes."""
+    """New draft revision after a batch of changes.
+
+    ``created`` lists the elements the batch created, in the order of the
+    operations, with their ids. It is ``None`` when the response has no such
+    field, as in the replay of a request recorded before the field existed.
+    """
 
     request_id: str
     draft_revision: int
     applied: int
     warnings: list[ConfigurationIssue]
+    created: list[ConfigurationCreatedElement] | None = None
 
 
 class PublishRequest(ZelinqaRequestModel):
@@ -959,12 +1063,16 @@ __all__ = [
     "ConfigurationChange",
     "ConfigurationChangesRequest",
     "ConfigurationChangesResponse",
+    "ConfigurationCreatedChoice",
+    "ConfigurationCreatedElement",
+    "ConfigurationCreatedEntity",
     "ConfigurationIssue",
     "ConfigurationIssueEntity",
     "ConfigurationResponse",
     "ConfigurationState",
     "ConfiguredAttribute",
     "ConfiguredChoice",
+    "ConfiguredChoiceInput",
     "ConfiguredQuestion",
     "ContextUpdate",
     "ConversationMessage",

@@ -326,7 +326,12 @@ class ZelinqaConfigurationClient:
         expected_draft_revision: int | None = None,
         idempotency_key: str | None = None,
     ) -> ConfigurationChangesResponse:
-        """Apply an ordered batch of draft changes atomically."""
+        """Apply an ordered batch of draft changes atomically.
+
+        An element created without ``id`` gets a generated one, returned in
+        ``created`` with the position of its operation. Reuse the same
+        ``idempotency_key`` to replay a batch: a new key creates new elements.
+        """
 
         attempt = self._executor.send(
             Request(
@@ -565,7 +570,12 @@ class AsyncZelinqaConfigurationClient:
         expected_draft_revision: int | None = None,
         idempotency_key: str | None = None,
     ) -> ConfigurationChangesResponse:
-        """Apply an ordered batch of draft changes atomically."""
+        """Apply an ordered batch of draft changes atomically.
+
+        An element created without ``id`` gets a generated one, returned in
+        ``created`` with the position of its operation. Reuse the same
+        ``idempotency_key`` to replay a batch: a new key creates new elements.
+        """
 
         attempt = await self._executor.send(
             Request(

@@ -302,6 +302,30 @@ from zelinqa import QuestionChange, QuestionPatch
 studio.apply_changes([QuestionChange(operation="update", question=QuestionPatch(id="q_style", active=False))])
 ```
 
+On `create`, `id` is optional, for choices too: Zelinqa generates a readable id
+and returns it in `created`, with the position of the operation in `changes`.
+`id` stays required on `update` and `delete`. Reuse the same `idempotency_key`
+to replay a batch: a new key creates new elements.
+
+```python
+applied = studio.apply_changes(
+    [
+        {
+            "entity": "question",
+            "operation": "create",
+            "question": {
+                "text": "Quel est votre budget ?",
+                "type": "single_choice",
+                "dimension_id": "so_budget",
+                "choices": [{"label": "Moins de 1 000 €"}, {"label": "Plus de 1 000 €"}],
+            },
+        }
+    ]
+)
+for element in applied.created or []:
+    print(element.change_index, element.entity, element.id)
+```
+
 ## Errors
 
 Every exception derives from `ZelinqaError`. The business envelope `code` decides
