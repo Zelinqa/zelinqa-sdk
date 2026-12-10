@@ -17,6 +17,7 @@ a client can send stay closed, as does ``NextAction``.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypeAlias
 
@@ -811,7 +812,7 @@ class ObjectiveChange(ZelinqaRequestModel):
 class DimensionPatch(ZelinqaRequestModel):
     """Fields of a dimension a ``dimension`` change carries.
 
-    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    ``id`` is optional on ``create``: Zelinqa then generates an identifier and
     returns it in :attr:`ConfigurationChangesResponse.created`. It is required
     on ``update`` and ``delete``, and never changes after creation.
     """
@@ -842,7 +843,7 @@ class SuccessInformationPatch(ZelinqaRequestModel):
     ``json_schema`` is serialised as ``schema``, like
     :class:`SuccessInformation`.
 
-    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    ``id`` is optional on ``create``: Zelinqa then generates an identifier and
     returns it in :attr:`ConfigurationChangesResponse.created`. It is required
     on ``update`` and ``delete``, and never changes after creation.
     """
@@ -871,7 +872,7 @@ class SuccessInformationChange(ZelinqaRequestModel):
 class QuestionPatch(ZelinqaRequestModel):
     """Fields of a question a ``question`` change carries.
 
-    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    ``id`` is optional on ``create``: Zelinqa then generates an identifier and
     returns it in :attr:`ConfigurationChangesResponse.created`. It is required
     on ``update`` and ``delete``, and never changes after creation.
 
@@ -885,7 +886,7 @@ class QuestionPatch(ZelinqaRequestModel):
     type: QuestionType | None = None
     selection_mode: QuestionSelectionMode | None = None
     source: QuestionSource | None = None
-    choices: list[_ChoiceInput] | None = Field(default=None, max_length=50)
+    choices: Sequence[_ChoiceInput] | None = Field(default=None, max_length=50)
     dimension_id: str | None = Field(default=None, min_length=1, max_length=128)
     active: bool | None = None
     attribute_values: AttributeValues | None = None
@@ -912,7 +913,7 @@ class AttributePatch(ZelinqaRequestModel):
     ``question_id=None`` explicitly detaches the linked question and keeps its
     labels as typed values.
 
-    ``id`` is optional on ``create``: Zelinqa then generates a readable one and
+    ``id`` is optional on ``create``: Zelinqa then generates an identifier and
     returns it in :attr:`ConfigurationChangesResponse.created`. It is required
     on ``update`` and ``delete``, and never changes after creation.
     """

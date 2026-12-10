@@ -265,7 +265,7 @@ if (terminal.status === "failed") {
 const audit = await configuration.listAudit({ limit: 50, resource_type: "question" });
 ```
 
-On `create`, `id` is optional, for choices too: Zelinqa generates a readable id
+On `create`, `id` is optional, for choices too: Zelinqa generates an identifier
 and returns it in `created`, with the position of the operation in `changes`.
 `id` stays required on `update` and `delete`. Reuse the same `idempotencyKey` to
 replay a batch: a new key creates new elements.
@@ -315,7 +315,7 @@ raise native JavaScript errors.
 | `ZelinqaNotFoundError` | `404`; specialised as `ZelinqaUnknownSessionError`, `ZelinqaUnknownConfigurationError`, `ZelinqaUnknownCompilationError` |
 | `ZelinqaConflictError` | `409`; specialised as `ZelinqaStateVersionConflictError` (`suppliedStateVersion`, `currentStateVersion`), `ZelinqaIdempotencyKeyReusedError`, `ZelinqaCompilationInProgressError` (`compilationId`, `compilationStatus`) |
 | `ZelinqaCompiledArtifactUnavailableError` | `410`: the artifact pinned by the session is unreachable |
-| `ZelinqaValidationError` | `422`; specialised as `ZelinqaInvalidPreviousTurnError`, `ZelinqaConstraintNoMatchError`, `ZelinqaInvalidChoiceError`, `ZelinqaConfigurationValidationError` (`issues`) |
+| `ZelinqaValidationError` | `422`; specialised as `ZelinqaInvalidPreviousTurnError`, `ZelinqaConstraintNoMatchError`, `ZelinqaInvalidChoiceError`, `ZelinqaAttributeUnknownError`, `ZelinqaAttributeValueUnknownError`, `ZelinqaConfigurationValidationError` (`issues`) |
 | `ZelinqaRateLimitError` | `429`; retried automatically first |
 | `ZelinqaIdempotencyContentionError` | `503 idempotency_contention`; retried automatically, raised only once retries are exhausted |
 | `ZelinqaServerError` | any other `5xx` |

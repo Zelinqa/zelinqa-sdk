@@ -302,7 +302,7 @@ from zelinqa import QuestionChange, QuestionPatch
 studio.apply_changes([QuestionChange(operation="update", question=QuestionPatch(id="q_style", active=False))])
 ```
 
-On `create`, `id` is optional, for choices too: Zelinqa generates a readable id
+On `create`, `id` is optional, for choices too: Zelinqa generates an identifier
 and returns it in `created`, with the position of the operation in `changes`.
 `id` stays required on `update` and `delete`. Reuse the same `idempotency_key`
 to replay a batch: a new key creates new elements.
@@ -345,6 +345,8 @@ the type first; the HTTP status decides when the body is not a V1 envelope.
 | `ZelinqaInvalidPreviousTurnError` | `422` `invalid_previous_turn` | |
 | `ZelinqaConstraintNoMatchError` | `422` `constraint_no_match` | |
 | `ZelinqaInvalidChoiceError` | `422` `invalid_choice` | |
+| `ZelinqaAttributeUnknownError` | `422` `attribute_unknown` | `details["known_attributes"]` |
+| `ZelinqaAttributeValueUnknownError` | `422` `attribute_value_unknown` | `details["allowed_values"]` |
 | `ZelinqaConfigurationValidationError` | `422` `configuration_validation_failed` | `issues: list[ConfigurationIssue]` |
 | `ZelinqaRateLimitError` | `429` | `retry_after` |
 | `ZelinqaIdempotencyContentionError` | `503` `idempotency_contention` | retried first, raised only when retries run out |

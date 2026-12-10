@@ -343,15 +343,25 @@ describe("ZelinqaConfigurationClient.applyChanges", () => {
     );
     expect(JSON.stringify(sent)).not.toContain('"id"');
     const created: readonly ConfigurationCreatedElement[] = response.created ?? [];
-    expect(created.map(({ entity, id, change_index }) => [entity, id, change_index])).toEqual([
-      ["question", "q_delivery_window", 0],
-      ["success_information", "delivery_window", 1],
+    expect(created.map(({ entity, change_index }) => [entity, change_index])).toEqual([
+      ["question", 0],
+      ["success_information", 1],
     ]);
-    expect(at(created, 0).choices?.map(({ id, label }) => [id, label])).toEqual([
-      ["choice_1m", "Dans le mois"],
-      ["choice_3m", "Dans les trois mois"],
-      ["choice_later", "Plus tard"],
+    // Ids are opaque: only their presence is checked, never their format.
+    for (const element of created) {
+      expect(element.id).toEqual(expect.any(String));
+      expect(element.id).not.toBe("");
+    }
+    const choices = at(created, 0).choices ?? [];
+    expect(choices.map(({ label }) => label)).toEqual([
+      "Dans le mois",
+      "Dans les trois mois",
+      "Plus tard",
     ]);
+    for (const choice of choices) {
+      expect(choice.id).toEqual(expect.any(String));
+      expect(choice.id).not.toBe("");
+    }
     expect(at(created, 1).choices).toBeUndefined();
   });
 

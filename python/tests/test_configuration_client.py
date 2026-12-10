@@ -420,10 +420,11 @@ def test_apply_changes_sends_typed_models() -> None:
     assert response.applied == 2
     assert response.warnings == []
     assert response.created is not None
-    assert [(element.entity, element.id, element.change_index) for element in response.created] == [
-        ("question", "q_delivery_window", 0),
-        ("success_information", "delivery_window", 1),
+    assert [(element.entity, element.change_index) for element in response.created] == [
+        ("question", 0),
+        ("success_information", 1),
     ]
+    assert all(isinstance(element.id, str) and element.id for element in response.created)
 
 
 # ------------------------------------------------------ ids generated on create
@@ -498,17 +499,19 @@ def test_apply_changes_exposes_the_created_elements() -> None:
 
     assert response.created is not None
     question, information = response.created
+    # Ids are opaque: only their presence is checked, never their format.
     assert question.entity == "question"
-    assert question.id == "q_delivery_window"
+    assert isinstance(question.id, str) and question.id
     assert question.change_index == 0
     assert question.choices is not None
-    assert [(choice.id, choice.label) for choice in question.choices] == [
-        ("choice_1m", "Dans le mois"),
-        ("choice_3m", "Dans les trois mois"),
-        ("choice_later", "Plus tard"),
+    assert [choice.label for choice in question.choices] == [
+        "Dans le mois",
+        "Dans les trois mois",
+        "Plus tard",
     ]
+    assert all(isinstance(choice.id, str) and choice.id for choice in question.choices)
     assert information.entity == "success_information"
-    assert information.id == "delivery_window"
+    assert isinstance(information.id, str) and information.id
     assert information.change_index == 1
     assert information.choices is None
 
