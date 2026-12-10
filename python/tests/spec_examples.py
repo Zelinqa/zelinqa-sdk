@@ -37,6 +37,15 @@ def operation_example(path: str, method: str, status: str, label: str | None = N
     return copy.deepcopy(body["examples"][label]["value"])
 
 
+def request_example(path: str, method: str, label: str) -> dict[str, Any]:
+    """Return a request body example documented on one operation."""
+
+    body = _SPEC["paths"][path][method]["requestBody"]["content"]["application/json"]
+    value = body["examples"][label]["value"]
+    assert isinstance(value, dict)
+    return copy.deepcopy(value)
+
+
 def response_example(name: str, label: str | None = None) -> dict[str, Any]:
     """Return an example of a shared ``components/responses`` entry."""
 

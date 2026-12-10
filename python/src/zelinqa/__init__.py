@@ -23,6 +23,8 @@ from .configuration import (
 )
 from .errors import (
     ZelinqaAPIError,
+    ZelinqaAttributeUnknownError,
+    ZelinqaAttributeValueUnknownError,
     ZelinqaAuthenticationError,
     ZelinqaCompilationInProgressError,
     ZelinqaCompilationTimeoutError,
@@ -47,6 +49,10 @@ from .errors import (
     ZelinqaValidationError,
 )
 from .models import (
+    AttributeChange,
+    AttributePatch,
+    AttributeValue,
+    AttributeValues,
     AuditActorType,
     AuditOrigin,
     Candidate,
@@ -74,6 +80,7 @@ from .models import (
     ConfigurationIssueEntity,
     ConfigurationResponse,
     ConfigurationState,
+    ConfiguredAttribute,
     ConfiguredChoice,
     ConfiguredQuestion,
     ContextUpdate,
@@ -149,6 +156,8 @@ from .models import (
     TargetStatus,
     UnsetDataUpdate,
     VersionInfo,
+    VisitorAttributeChoice,
+    VisitorAttributes,
 )
 from .runtime import (
     AsyncSession,
@@ -161,6 +170,10 @@ __all__ = [
     "AsyncSession",
     "AsyncZelinqaClient",
     "AsyncZelinqaConfigurationClient",
+    "AttributeChange",
+    "AttributePatch",
+    "AttributeValue",
+    "AttributeValues",
     "AuditActorType",
     "AuditOrigin",
     "Candidate",
@@ -188,6 +201,7 @@ __all__ = [
     "ConfigurationIssueEntity",
     "ConfigurationResponse",
     "ConfigurationState",
+    "ConfiguredAttribute",
     "ConfiguredChoice",
     "ConfiguredQuestion",
     "ContextUpdate",
@@ -264,7 +278,11 @@ __all__ = [
     "TargetStatus",
     "UnsetDataUpdate",
     "VersionInfo",
+    "VisitorAttributeChoice",
+    "VisitorAttributes",
     "ZelinqaAPIError",
+    "ZelinqaAttributeUnknownError",
+    "ZelinqaAttributeValueUnknownError",
     "ZelinqaAuthenticationError",
     "ZelinqaClient",
     "ZelinqaCompilationInProgressError",

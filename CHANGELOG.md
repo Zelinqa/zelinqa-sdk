@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- API contract snapshot synchronized with the current V1 contract, TypeScript
+  types regenerated. The contract adds visitor attributes: characteristics of
+  the visitor, such as a customer type, that decide which questions are asked.
+  Every new field is optional, and a domain without attributes reads exactly as
+  before.
+- Python: models for the new schemas, `ConfiguredAttribute`, `AttributeChange`
+  and `AttributePatch`, plus the `AttributeValue`, `AttributeValues`,
+  `VisitorAttributeChoice` and `VisitorAttributes` aliases.
+  `ConfigurationResponse.attributes`, `ConfiguredQuestion.attribute_values` and
+  `Dimension.attribute_values` default to `None`. The request models
+  `SessionCreateRequest`, `ClientUpdates`, `QuestionPatch` and `DimensionPatch`
+  accept the new optional fields, with their contract bounds, and
+  `ConfigurationChange` includes `AttributeChange`. An explicit
+  `question_id=None` in an attribute change is sent as `null`.
+- TypeScript: new exported types `AttributeChange`, `AttributeValue`,
+  `AttributeValues`, `ConfiguredAttribute`, `VisitorAttributeChoice` and
+  `VisitorAttributes`.
+- Errors: the new codes `attribute_unknown` and `attribute_value_unknown` raise
+  `ZelinqaAttributeUnknownError` and `ZelinqaAttributeValueUnknownError`, both
+  subclasses of `ZelinqaValidationError`.
+- Enumerations: `"attribute"` is added to `ConfigurationAuditResourceType` and to
+  the `ConfigurationIssue` entity.
+
 ## 1.0.1 — 2026-09-29
 
 - Python: `StopReason` accepts `max_turns_reached`. When a session reaches

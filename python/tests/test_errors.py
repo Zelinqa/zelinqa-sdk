@@ -11,9 +11,11 @@ from typing import Any, get_args
 
 import httpx
 import pytest
-from spec_examples import response_example
+from spec_examples import response_example, shared_example
 from zelinqa import (
     ZelinqaAPIError,
+    ZelinqaAttributeUnknownError,
+    ZelinqaAttributeValueUnknownError,
     ZelinqaAuthenticationError,
     ZelinqaClient,
     ZelinqaCompilationInProgressError,
@@ -200,6 +202,25 @@ def test_configuration_validation_tolerates_an_unknown_issue_code() -> None:
     )
     assert isinstance(error, ZelinqaConfigurationValidationError)
     assert error.issues[0].code == "a_code_invented_tomorrow"
+
+
+@pytest.mark.parametrize(
+    ("example", "expected"),
+    [
+        ("AttributInconnu", ZelinqaAttributeUnknownError),
+        ("ValeurDAttributInconnue", ZelinqaAttributeValueUnknownError),
+    ],
+)
+def test_attribute_errors_map_to_their_exception(
+    example: str, expected: type[ZelinqaAPIError]
+) -> None:
+    payload = shared_example(example)
+    error = raised(422, payload)
+
+    assert type(error) is expected
+    assert isinstance(error, ZelinqaValidationError)
+    assert error.code == payload["code"]
+    assert error.details == payload["details"]
 
 
 def test_invalid_choice_carries_the_offending_value() -> None:

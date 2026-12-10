@@ -41,6 +41,10 @@ export type ConversationMessageDelta = Schemas["ConversationMessageDelta"];
 export type ConversationMessage = Schemas["ConversationMessage"];
 export type StructuredAnswer = Schemas["StructuredAnswer"];
 export type ClientUpdates = Schemas["ClientUpdates"];
+/** Attribute values the calling system already knows, keyed by attribute id or name. */
+export type VisitorAttributes = Schemas["VisitorAttributes"];
+/** A choice of an attribute's sorting question: its label or its `maps_to_value`. */
+export type VisitorAttributeChoice = Schemas["VisitorAttributeChoice"];
 export type DataClientUpdate = Schemas["DataClientUpdate"];
 export type SetDataUpdate = Schemas["SetDataUpdate"];
 export type UnsetDataUpdate = Schemas["UnsetDataUpdate"];
@@ -80,6 +84,12 @@ export type Dimension = Schemas["Dimension"];
 export type SuccessInformation = Schemas["SuccessInformation"];
 export type ConfiguredQuestion = Schemas["ConfiguredQuestion"];
 export type ConfiguredChoice = Schemas["ConfiguredChoice"];
+/** A visitor characteristic that decides which questions are asked, such as a customer type. */
+export type ConfiguredAttribute = Schemas["ConfiguredAttribute"];
+/** One value of an attribute: a label, at most 60 characters, without `|`. */
+export type AttributeValue = Schemas["AttributeValue"];
+/** Attribute id → the values a question is asked for, or a dimension is reserved to. */
+export type AttributeValues = Schemas["AttributeValues"];
 export type QuestionListResponse = Schemas["QuestionListResponse"];
 export type ConfigurationAuditActor = Schemas["ConfigurationAuditActor"];
 export type ConfigurationAuditResource = Schemas["ConfigurationAuditResource"];
@@ -92,6 +102,7 @@ export type ObjectiveChange = Schemas["ObjectiveChange"];
 export type DimensionChange = Schemas["DimensionChange"];
 export type SuccessInformationChange = Schemas["SuccessInformationChange"];
 export type QuestionChange = Schemas["QuestionChange"];
+export type AttributeChange = Schemas["AttributeChange"];
 export type ConfigurationChangesResponse = Schemas["ConfigurationChangesResponse"];
 export type PublishRequest = Schemas["PublishRequest"];
 export type CompilationStatus = Schemas["CompilationStatus"];

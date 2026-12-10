@@ -20,6 +20,8 @@ export {
   GATEWAY_FORBIDDEN_MESSAGE,
   ZelinqaAPIError,
   type ZelinqaAPIErrorOptions,
+  ZelinqaAttributeUnknownError,
+  ZelinqaAttributeValueUnknownError,
   ZelinqaAuthenticationError,
   ZelinqaCompilationInProgressError,
   ZelinqaCompilationTimeoutError,
@@ -56,6 +58,9 @@ export {
   ZelinqaClient,
 } from "./runtime.js";
 export type {
+  AttributeChange,
+  AttributeValue,
+  AttributeValues,
   Candidate,
   CandidateChoice,
   ClientUpdates,
@@ -75,6 +80,7 @@ export type {
   ConfigurationIssue,
   ConfigurationResponse,
   ConfigurationState,
+  ConfiguredAttribute,
   ConfiguredChoice,
   ConfiguredQuestion,
   ContextUpdate,
@@ -137,6 +143,8 @@ export type {
   SuccessInformationChange,
   UnsetDataUpdate,
   VersionInfo,
+  VisitorAttributeChoice,
+  VisitorAttributes,
   WaitForCompilationOptions,
   ZelinqaClientOptions,
 } from "./types.js";
