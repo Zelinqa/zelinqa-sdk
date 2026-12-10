@@ -83,8 +83,9 @@ export interface paths {
          *     soit toutes réussissent, soit aucune n'est écrite.
          *
          *     **Identifiants.** À la création, l'`id` est facultatif : sans lui, Zelinqa
-         *     génère un identifiant lisible à partir du nom (`q_quel-est-votre-budget`,
-         *     puis `-2` s'il est déjà pris) et le renvoie dans `created`. Un identifiant
+         *     génère un identifiant court et aléatoire, précédé du type d'élément
+         *     (`q_7Kx9fQ2m`, `dim_…`, `c_…`, `si_…`, `attr_…`), et le renvoie dans
+         *     `created`. Un identifiant
          *     fourni est conservé tel quel (utile pour reprendre ceux de votre base ou
          *     désigner un élément créé plus haut dans le même lot). Il est requis pour
          *     `update` et `delete`, et ne change jamais après la création. Réutilisez la
@@ -436,7 +437,7 @@ export interface components {
             attribute: {
                 /**
                  * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
-                 *     lisible à partir de son nom ou de son texte et le renvoie dans `created`. Requis pour
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
                  *     `update` et `delete`. Fixé à la création.
                  */
                 id?: string;
@@ -884,7 +885,7 @@ export interface components {
                 completion_role?: components["schemas"]["CompletionRole"];
                 /**
                  * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
-                 *     lisible à partir de son nom ou de son texte et le renvoie dans `created`. Requis pour
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
                  *     `update` et `delete`. Fixé à la création.
                  */
                 id?: string;
@@ -1313,7 +1314,7 @@ export interface components {
                 dimension_id?: string;
                 /**
                  * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
-                 *     lisible à partir de son nom ou de son texte et le renvoie dans `created`. Requis pour
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
                  *     `update` et `delete`. Fixé à la création.
                  */
                 id?: string;
@@ -1528,7 +1529,7 @@ export interface components {
             success_information: {
                 /**
                  * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
-                 *     lisible à partir de son nom ou de son texte et le renvoie dans `created`. Requis pour
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
                  *     `update` et `delete`. Fixé à la création.
                  */
                 id?: string;
