@@ -265,6 +265,31 @@ if (terminal.status === "failed") {
 const audit = await configuration.listAudit({ limit: 50, resource_type: "question" });
 ```
 
+On `create`, `id` is optional, for choices too: Zelinqa generates an identifier
+and returns it in `created`, with the position of the operation in `changes`.
+`id` stays required on `update` and `delete`. Reuse the same `idempotencyKey` to
+replay a batch: a new key creates new elements.
+
+```ts
+const result = await configuration.applyChanges({
+  changes: [
+    {
+      entity: "question",
+      operation: "create",
+      question: {
+        text: "What is your budget?",
+        type: "single_choice",
+        dimension_id: "so_budget",
+        choices: [{ label: "Under 1,000 €" }, { label: "Over 1,000 €" }],
+      },
+    },
+  ],
+});
+for (const element of result.created ?? []) {
+  console.log(element.change_index, element.entity, element.id);
+}
+```
+
 `waitForCompilation` raises `ZelinqaCompilationTimeoutError` only when the budget runs
 out: a failed compilation is an editorial outcome, not an SDK failure, so inspect
 `status.error` yourself. Pass a `signal` to cancel the wait.
@@ -290,7 +315,7 @@ raise native JavaScript errors.
 | `ZelinqaNotFoundError` | `404`; specialised as `ZelinqaUnknownSessionError`, `ZelinqaUnknownConfigurationError`, `ZelinqaUnknownCompilationError` |
 | `ZelinqaConflictError` | `409`; specialised as `ZelinqaStateVersionConflictError` (`suppliedStateVersion`, `currentStateVersion`), `ZelinqaIdempotencyKeyReusedError`, `ZelinqaCompilationInProgressError` (`compilationId`, `compilationStatus`) |
 | `ZelinqaCompiledArtifactUnavailableError` | `410`: the artifact pinned by the session is unreachable |
-| `ZelinqaValidationError` | `422`; specialised as `ZelinqaInvalidPreviousTurnError`, `ZelinqaConstraintNoMatchError`, `ZelinqaInvalidChoiceError`, `ZelinqaConfigurationValidationError` (`issues`) |
+| `ZelinqaValidationError` | `422`; specialised as `ZelinqaInvalidPreviousTurnError`, `ZelinqaConstraintNoMatchError`, `ZelinqaInvalidChoiceError`, `ZelinqaAttributeUnknownError`, `ZelinqaAttributeValueUnknownError`, `ZelinqaConfigurationValidationError` (`issues`) |
 | `ZelinqaRateLimitError` | `429`; retried automatically first |
 | `ZelinqaIdempotencyContentionError` | `503 idempotency_contention`; retried automatically, raised only once retries are exhausted |
 | `ZelinqaServerError` | any other `5xx` |

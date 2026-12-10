@@ -24,6 +24,9 @@ from zelinqa import (
     AsyncZelinqaConfigurationClient,
     AttributeChange,
     AttributePatch,
+    ConfiguredChoice,
+    DimensionChange,
+    DimensionPatch,
     ObjectiveChange,
     ObjectivePatch,
     QuestionChange,
@@ -416,6 +419,164 @@ def test_apply_changes_sends_typed_models() -> None:
     assert response.draft_revision == 42
     assert response.applied == 2
     assert response.warnings == []
+    assert response.created is not None
+    assert [(element.entity, element.change_index) for element in response.created] == [
+        ("question", 0),
+        ("success_information", 1),
+    ]
+    assert all(isinstance(element.id, str) and element.id for element in response.created)
+
+
+# ------------------------------------------------------ ids generated on create
+
+
+def test_apply_changes_creates_without_ids() -> None:
+    example = request_example("/v1/configuration/changes", "post", "question_sans_identifiant")
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(
+            [
+                QuestionChange(
+                    operation="create",
+                    question=QuestionPatch(
+                        text="Quel est votre budget ?",
+                        type="single_choice",
+                        dimension_id="so_budget",
+                        choices=[{"label": "Moins de 1 000 €"}, {"label": "Plus de 1 000 €"}],
+                    ),
+                )
+            ]
+        )
+        client.apply_changes(
+            [
+                DimensionChange(operation="create", dimension=DimensionPatch(name="Budget")),
+                SuccessInformationChange(
+                    operation="create",
+                    success_information=SuccessInformationPatch(
+                        label="Budget annuel", primary_question_id="q_budget"
+                    ),
+                ),
+                AttributeChange(
+                    operation="create",
+                    attribute=AttributePatch(name="Canal", values=["Web", "Agence"]),
+                ),
+            ]
+        )
+
+    # No ``id`` key at all, not ``"id": null``.
+    assert recorder.body(0) == example
+    assert recorder.body(1)["changes"] == [
+        {"entity": "dimension", "operation": "create", "dimension": {"name": "Budget"}},
+        {
+            "entity": "success_information",
+            "operation": "create",
+            "success_information": {"label": "Budget annuel", "primary_question_id": "q_budget"},
+        },
+        {
+            "entity": "attribute",
+            "operation": "create",
+            "attribute": {"name": "Canal", "values": ["Web", "Agence"]},
+        },
+    ]
+
+
+def test_apply_changes_sends_the_documented_example_without_ids() -> None:
+    example = request_example("/v1/configuration/changes", "post", "question_sans_identifiant")
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(example["changes"])
+    assert recorder.body() == example
+
+
+def test_apply_changes_exposes_the_created_elements() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        response = client.apply_changes(
+            request_example("/v1/configuration/changes", "post", "ajout_question_et_information")[
+                "changes"
+            ]
+        )
+
+    assert response.created is not None
+    question, information = response.created
+    # Ids are opaque: only their presence is checked, never their format.
+    assert question.entity == "question"
+    assert isinstance(question.id, str) and question.id
+    assert question.change_index == 0
+    assert question.choices is not None
+    assert [choice.label for choice in question.choices] == [
+        "Dans le mois",
+        "Dans les trois mois",
+        "Plus tard",
+    ]
+    assert all(isinstance(choice.id, str) and choice.id for choice in question.choices)
+    assert information.entity == "success_information"
+    assert isinstance(information.id, str) and information.id
+    assert information.change_index == 1
+    assert information.choices is None
+
+
+def test_apply_changes_reads_a_replay_without_created() -> None:
+    replay = copy.deepcopy(CHANGES_APPLIED)
+    del replay["created"]
+    recorder = Recorder(json_response(200, replay))
+    with sync_client(recorder) as client:
+        response = client.apply_changes(
+            [{"entity": "question", "operation": "delete", "question": {"id": "q_old"}}]
+        )
+    assert response.created is None
+    assert response.draft_revision == 42
+
+
+def test_created_entity_accepts_a_value_from_a_later_release() -> None:
+    later = copy.deepcopy(CHANGES_APPLIED)
+    later["created"].append({"entity": "segment", "id": "seg_1", "change_index": 2})
+    recorder = Recorder(json_response(200, later))
+    with sync_client(recorder) as client:
+        response = client.apply_changes(
+            [{"entity": "objective", "operation": "update", "objective": {"max_turns": 8}}]
+        )
+    assert response.created is not None
+    assert response.created[-1].entity == "segment"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"entity": "dimension", "operation": "update", "dimension": {"name": "Budget"}},
+        {"entity": "question", "operation": "delete", "question": {"text": "Budget ?"}},
+        {
+            "entity": "success_information",
+            "operation": "update",
+            "success_information": {"label": "Budget"},
+        },
+        {"entity": "attribute", "operation": "delete", "attribute": {"name": "Canal"}},
+    ],
+    ids=lambda change: f"{change['entity']}-{change['operation']}",
+)
+def test_update_and_delete_still_require_an_id(change: dict[str, Any]) -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        with pytest.raises(ValueError, match=r"\.id is required"):
+            client.apply_changes([change])
+    assert recorder.requests == []
+
+
+def test_choices_are_bounded_and_accept_a_configured_choice() -> None:
+    read_back = ConfiguredChoice(id="choice_1m", label="Dans le mois", maps_to_value="dans_le_mois")
+    patch = QuestionPatch(id="q_delivery_window", choices=[read_back, {"label": "Plus tard"}])
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes([QuestionChange(operation="update", question=patch)])
+        with pytest.raises(ValueError, match="label"):
+            QuestionPatch(choices=[{"label": "x" * 501}])
+        with pytest.raises(ValueError, match="id"):
+            QuestionPatch(choices=[{"id": "", "label": "Plus tard"}])
+
+    assert recorder.body()["changes"][0]["question"]["choices"] == [
+        {"id": "choice_1m", "label": "Dans le mois", "maps_to_value": "dans_le_mois"},
+        {"label": "Plus tard"},
+    ]
 
 
 def test_apply_changes_accepts_plain_mappings() -> None:

@@ -1,7 +1,27 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-10
 
+- `POST /v1/configuration/changes`: `id` is optional when creating a dimension,
+  a question, a success information or an attribute, and when sending a
+  choice. Zelinqa generates an identifier and returns it in the new `created`
+  field of the response, with the position of the operation (`change_index`)
+  and, for a question, the ids of its choices. `id` stays required on `update`
+  and `delete`: the API answers `422` without it, and the Python SDK rejects
+  such a change before sending it.
+- Python: new models `ConfiguredChoiceInput`, `ConfigurationCreatedElement` and
+  `ConfigurationCreatedChoice`, and the open `ConfigurationCreatedEntity` alias.
+  `ConfigurationChangesResponse.created` is `None` when the response has no
+  such field, as in the replay of a request recorded before it existed.
+  `QuestionPatch.choices` validates a mapping as a bounded
+  `ConfiguredChoiceInput`, like the other request models; a `ConfiguredChoice`
+  read from the configuration is still accepted, and the field is typed as a
+  `Sequence` so that a `list[ConfiguredChoice]` still type-checks.
+- TypeScript: new exported types `ConfiguredChoiceInput` and
+  `ConfigurationCreatedElement`; `ConfigurationChangesResponse.created` is
+  optional.
+- Guides: creating without ids and reading `created`; the error tables list
+  the two attribute errors.
 - API contract snapshot synchronized with the current V1 contract, TypeScript
   types regenerated. The contract adds visitor attributes: characteristics of
   the visitor, such as a customer type, that decide which questions are asked.

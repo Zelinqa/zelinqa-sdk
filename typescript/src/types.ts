@@ -84,6 +84,8 @@ export type Dimension = Schemas["Dimension"];
 export type SuccessInformation = Schemas["SuccessInformation"];
 export type ConfiguredQuestion = Schemas["ConfiguredQuestion"];
 export type ConfiguredChoice = Schemas["ConfiguredChoice"];
+/** A choice sent in a question change. Without `id`, Zelinqa keeps or generates one. */
+export type ConfiguredChoiceInput = Schemas["ConfiguredChoiceInput"];
 /** A visitor characteristic that decides which questions are asked, such as a customer type. */
 export type ConfiguredAttribute = Schemas["ConfiguredAttribute"];
 /** One value of an attribute: a label, at most 60 characters, without `|`. */
@@ -104,6 +106,8 @@ export type SuccessInformationChange = Schemas["SuccessInformationChange"];
 export type QuestionChange = Schemas["QuestionChange"];
 export type AttributeChange = Schemas["AttributeChange"];
 export type ConfigurationChangesResponse = Schemas["ConfigurationChangesResponse"];
+/** An element created by `applyChanges`, with its id, given or generated. */
+export type ConfigurationCreatedElement = Schemas["ConfigurationCreatedElement"];
 export type PublishRequest = Schemas["PublishRequest"];
 export type CompilationStatus = Schemas["CompilationStatus"];
 export type CompilationError = Schemas["CompilationError"];

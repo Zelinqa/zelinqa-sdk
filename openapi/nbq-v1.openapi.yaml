@@ -796,8 +796,17 @@ paths:
       summary: Appliquer des changements au brouillon
       description: |
         Applique **atomiquement** une liste ordonnée d'opérations au brouillon :
-        soit toutes réussissent, soit aucune n'est écrite. Les identifiants fournis
-        par l'appelant sont conservés ; ils restent stables entre les publications.
+        soit toutes réussissent, soit aucune n'est écrite.
+
+        **Identifiants.** À la création, l'`id` est facultatif : sans lui, Zelinqa
+        génère un identifiant court et aléatoire, précédé du type d'élément
+        (`q_7Kx9fQ2m`, `dim_…`, `c_…`, `si_…`, `attr_…`), et le renvoie dans
+        `created`. Un identifiant
+        fourni est conservé tel quel (utile pour reprendre ceux de votre base ou
+        désigner un élément créé plus haut dans le même lot). Il est requis pour
+        `update` et `delete`, et ne change jamais après la création. Réutilisez la
+        même `Idempotency-Key` pour rejouer une requête : une nouvelle clé crée
+        de nouveaux éléments.
 
         Cette route ne publie rien. Le brouillon devient actif uniquement après
         `POST /v1/configuration/publish` et la fin de la compilation.
@@ -816,6 +825,19 @@ paths:
             schema:
               $ref: '#/components/schemas/ConfigurationChangesRequest'
             examples:
+              question_sans_identifiant:
+                summary: Ajouter une question sans inventer d'identifiants (Zelinqa les génère)
+                value:
+                  changes:
+                    - entity: question
+                      operation: create
+                      question:
+                        text: Quel est votre budget ?
+                        type: single_choice
+                        dimension_id: so_budget
+                        choices:
+                          - label: Moins de 1 000 €
+                          - label: Plus de 1 000 €
               ajout_question_et_information:
                 summary: Ajouter une question puis l'information de réussite qu'elle collecte
                 value:
@@ -900,6 +922,20 @@ paths:
                 draft_revision: 42
                 applied: 2
                 warnings: []
+                created:
+                  - entity: question
+                    id: q_delivery_window
+                    change_index: 0
+                    choices:
+                      - id: choice_1m
+                        label: Dans le mois
+                      - id: choice_3m
+                        label: Dans les trois mois
+                      - id: choice_later
+                        label: Plus tard
+                  - entity: success_information
+                    id: delivery_window
+                    change_index: 1
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -2557,6 +2593,28 @@ components:
             Valeur produite pour l'information de réussite lorsque ce choix est
             sélectionné. Permet le mapping déterministe sans appel LLM.
 
+    ConfiguredChoiceInput:
+      type: object
+      additionalProperties: false
+      required: [label]
+      description: |
+        Un choix envoyé dans un changement de question. Sans `id`, il reprend
+        l'identifiant du choix de même libellé de la question modifiée, sinon
+        Zelinqa en génère un. Pour renommer un choix, envoyez son `id`.
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        label:
+          type: string
+          minLength: 1
+          maxLength: 500
+        maps_to_value:
+          description: |
+            Valeur produite pour l'information de réussite lorsque ce choix est
+            sélectionné. Permet le mapping déterministe sans appel LLM.
+
     QuestionListResponse:
       type: object
       additionalProperties: false
@@ -2770,12 +2828,15 @@ components:
         dimension:
           type: object
           additionalProperties: false
-          required: [id]
           properties:
             id:
               type: string
               minLength: 1
               maxLength: 128
+              description: |
+                Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                `update` et `delete`. Fixé à la création.
             name:
               type: string
               minLength: 1
@@ -2807,12 +2868,15 @@ components:
         success_information:
           type: object
           additionalProperties: false
-          required: [id]
           properties:
             id:
               type: string
               minLength: 1
               maxLength: 128
+              description: |
+                Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                `update` et `delete`. Fixé à la création.
             label:
               type: string
               minLength: 1
@@ -2839,12 +2903,15 @@ components:
         question:
           type: object
           additionalProperties: false
-          required: [id]
           properties:
             id:
               type: string
               minLength: 1
               maxLength: 128
+              description: |
+                Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                `update` et `delete`. Fixé à la création.
             text:
               type: string
               minLength: 1
@@ -2860,7 +2927,7 @@ components:
               type: array
               maxItems: 50
               items:
-                $ref: '#/components/schemas/ConfiguredChoice'
+                $ref: '#/components/schemas/ConfiguredChoiceInput'
             dimension_id:
               type: string
               minLength: 1
@@ -2902,11 +2969,14 @@ components:
         attribute:
           type: object
           additionalProperties: false
-          required: [id]
           properties:
             id:
               type: string
               pattern: '^[A-Za-z0-9_-]{1,128}$'
+              description: |
+                Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                `update` et `delete`. Fixé à la création.
             name:
               type: string
               minLength: 1
@@ -2943,6 +3013,41 @@ components:
           description: |
             Anomalies non bloquantes pour l'édition, mais qui empêcheront la
             publication si elles ne sont pas corrigées.
+        created:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigurationCreatedElement'
+          description: |
+            Les éléments créés par la requête, dans l'ordre des opérations, avec
+            leur identifiant (fourni ou généré). Absent d'une réponse rejouée
+            enregistrée avant l'ajout de ce champ.
+
+    ConfigurationCreatedElement:
+      type: object
+      additionalProperties: false
+      required: [entity, id, change_index]
+      properties:
+        entity:
+          type: string
+          enum: [dimension, question, success_information, attribute]
+        id:
+          type: string
+        change_index:
+          type: integer
+          minimum: 0
+          description: Position de l'opération dans `changes`.
+        choices:
+          type: array
+          description: Choix d'une question créée, dans l'ordre envoyé.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label]
+            properties:
+              id:
+                type: string
+              label:
+                type: string
 
     PublishRequest:
       type: object

@@ -80,8 +80,17 @@ export interface paths {
         /**
          * Appliquer des changements au brouillon
          * @description Applique **atomiquement** une liste ordonnée d'opérations au brouillon :
-         *     soit toutes réussissent, soit aucune n'est écrite. Les identifiants fournis
-         *     par l'appelant sont conservés ; ils restent stables entre les publications.
+         *     soit toutes réussissent, soit aucune n'est écrite.
+         *
+         *     **Identifiants.** À la création, l'`id` est facultatif : sans lui, Zelinqa
+         *     génère un identifiant court et aléatoire, précédé du type d'élément
+         *     (`q_7Kx9fQ2m`, `dim_…`, `c_…`, `si_…`, `attr_…`), et le renvoie dans
+         *     `created`. Un identifiant
+         *     fourni est conservé tel quel (utile pour reprendre ceux de votre base ou
+         *     désigner un élément créé plus haut dans le même lot). Il est requis pour
+         *     `update` et `delete`, et ne change jamais après la création. Réutilisez la
+         *     même `Idempotency-Key` pour rejouer une requête : une nouvelle clé crée
+         *     de nouveaux éléments.
          *
          *     Cette route ne publie rien. Le brouillon devient actif uniquement après
          *     `POST /v1/configuration/publish` et la fin de la compilation.
@@ -426,7 +435,12 @@ export interface components {
          */
         AttributeChange: {
             attribute: {
-                id: string;
+                /**
+                 * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                 *     `update` et `delete`. Fixé à la création.
+                 */
+                id?: string;
                 name?: string;
                 question_id?: string | null;
                 values?: components["schemas"]["AttributeValue"][];
@@ -609,6 +623,12 @@ export interface components {
         };
         ConfigurationChangesResponse: {
             applied: number;
+            /**
+             * @description Les éléments créés par la requête, dans l'ordre des opérations, avec
+             *     leur identifiant (fourni ou généré). Absent d'une réponse rejouée
+             *     enregistrée avant l'ajout de ce champ.
+             */
+            created?: components["schemas"]["ConfigurationCreatedElement"][];
             /** @description Nouvelle révision du brouillon après application. */
             draft_revision: number;
             request_id: string;
@@ -617,6 +637,18 @@ export interface components {
              *     publication si elles ne sont pas corrigées.
              */
             warnings: components["schemas"]["ConfigurationIssue"][];
+        };
+        ConfigurationCreatedElement: {
+            /** @description Position de l'opération dans `changes`. */
+            change_index: number;
+            /** @description Choix d'une question créée, dans l'ordre envoyé. */
+            choices?: {
+                id: string;
+                label: string;
+            }[];
+            /** @enum {string} */
+            entity: "dimension" | "question" | "success_information" | "attribute";
+            id: string;
         };
         /** @description Anomalie de configuration, structurée pour être affichée telle quelle dans Studio. */
         ConfigurationIssue: {
@@ -715,6 +747,20 @@ export interface components {
         };
         ConfiguredChoice: {
             id: string;
+            label: string;
+            /**
+             * @description Valeur produite pour l'information de réussite lorsque ce choix est
+             *     sélectionné. Permet le mapping déterministe sans appel LLM.
+             */
+            maps_to_value?: unknown;
+        };
+        /**
+         * @description Un choix envoyé dans un changement de question. Sans `id`, il reprend
+         *     l'identifiant du choix de même libellé de la question modifiée, sinon
+         *     Zelinqa en génère un. Pour renommer un choix, envoyez son `id`.
+         */
+        ConfiguredChoiceInput: {
+            id?: string;
             label: string;
             /**
              * @description Valeur produite pour l'information de réussite lorsque ce choix est
@@ -837,7 +883,12 @@ export interface components {
                  */
                 attribute_values?: components["schemas"]["AttributeValues"];
                 completion_role?: components["schemas"]["CompletionRole"];
-                id: string;
+                /**
+                 * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                 *     `update` et `delete`. Fixé à la création.
+                 */
+                id?: string;
                 name?: string;
                 order_position?: number;
             };
@@ -1259,9 +1310,14 @@ export interface components {
                  *     compte de la casse.
                  */
                 attribute_values?: components["schemas"]["AttributeValues"];
-                choices?: components["schemas"]["ConfiguredChoice"][];
+                choices?: components["schemas"]["ConfiguredChoiceInput"][];
                 dimension_id?: string;
-                id: string;
+                /**
+                 * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                 *     `update` et `delete`. Fixé à la création.
+                 */
+                id?: string;
                 /** @enum {string|null} */
                 selection_mode?: "single" | "multiple" | null;
                 source?: components["schemas"]["QuestionSource"];
@@ -1471,7 +1527,12 @@ export interface components {
             /** @enum {string} */
             operation: "create" | "update" | "delete";
             success_information: {
-                id: string;
+                /**
+                 * @description Facultatif à la création : sans lui, Zelinqa génère un identifiant
+                 *     court et aléatoire (`q_7Kx9fQ2m`) et le renvoie dans `created`. Requis pour
+                 *     `update` et `delete`. Fixé à la création.
+                 */
+                id?: string;
                 label?: string;
                 primary_question_id?: string;
                 schema?: {
@@ -1941,7 +2002,33 @@ export interface operations {
                      *       "request_id": "req_71aa",
                      *       "draft_revision": 42,
                      *       "applied": 2,
-                     *       "warnings": []
+                     *       "warnings": [],
+                     *       "created": [
+                     *         {
+                     *           "entity": "question",
+                     *           "id": "q_delivery_window",
+                     *           "change_index": 0,
+                     *           "choices": [
+                     *             {
+                     *               "id": "choice_1m",
+                     *               "label": "Dans le mois"
+                     *             },
+                     *             {
+                     *               "id": "choice_3m",
+                     *               "label": "Dans les trois mois"
+                     *             },
+                     *             {
+                     *               "id": "choice_later",
+                     *               "label": "Plus tard"
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "entity": "success_information",
+                     *           "id": "delivery_window",
+                     *           "change_index": 1
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["ConfigurationChangesResponse"];

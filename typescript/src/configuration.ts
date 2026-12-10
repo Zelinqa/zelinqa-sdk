@@ -175,6 +175,11 @@ export class ZelinqaConfigurationClient {
   /**
    * `POST /v1/configuration/changes` — applies an ordered list of operations to
    * the draft, atomically. Publishes nothing.
+   *
+   * `id` is optional on `create`: Zelinqa then generates an identifier and
+   * returns it in `created`, with the position of its operation. It is required
+   * on `update` and `delete`. Reuse the same `idempotencyKey` to replay a batch:
+   * a new key creates new elements.
    */
   public async applyChanges(
     body: ConfigurationChangesRequest,
