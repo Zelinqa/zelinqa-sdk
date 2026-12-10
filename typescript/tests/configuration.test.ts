@@ -89,6 +89,23 @@ describe("ZelinqaConfigurationClient.getConfiguration", () => {
     expect(configuration.questions).toHaveLength(3);
   });
 
+  it("reads the attributes of a domain that defines some", async () => {
+    const withAttributes = sharedExample("ConfigurationAvecAttributs");
+    const recorder = recordFetch([() => jsonResponse(withAttributes)]);
+
+    const configuration = await client(recorder.fetch).getConfiguration({ state: "draft" });
+
+    expect(configuration).toEqual(withAttributes);
+    const attribute = at(configuration.attributes ?? [], 0);
+    expect(attribute.id).toBe("customer_type");
+    expect(attribute.values).toEqual(["Particulier", "Professionnel"]);
+    const siret = configuration.questions.find((question) => question.id === "q_siret");
+    expect(siret?.attribute_values).toEqual({ customer_type: ["Professionnel"] });
+    expect(at(configuration.dimensions, 1).attribute_values).toEqual({
+      customer_type: ["Professionnel"],
+    });
+  });
+
   it("maps the envelope-less gateway 403 to an authentication error", async () => {
     // A key that lacks the scope the AUTHORIZER requires statically never reaches
     // the service, so the body is `{"message":"Forbidden"}` and is
@@ -269,6 +286,34 @@ describe("ZelinqaConfigurationClient.applyChanges", () => {
     expect(parseBody(request)).toEqual(body);
     expect(response).toEqual(CHANGES_RESPONSE);
     expect(response.draft_revision).toBe(42);
+  });
+
+  it("sends attribute changes as documented", async () => {
+    const recorder = recordFetch([() => jsonResponse(CHANGES_RESPONSE)]);
+    const body: ConfigurationChangesRequest = {
+      changes: [
+        {
+          entity: "attribute",
+          operation: "create",
+          attribute: {
+            id: "customer_type",
+            name: "Type de client",
+            question_id: "q_customer_type",
+          },
+        },
+        {
+          entity: "question",
+          operation: "update",
+          question: { id: "q_siret", attribute_values: { customer_type: ["Professionnel"] } },
+        },
+      ],
+    };
+
+    await client(recorder.fetch).applyChanges(body);
+
+    expect(parseBody(at(recorder.requests, 0))).toEqual(
+      requestExample("/v1/configuration/changes", "post", "attribut_et_rangement"),
+    );
   });
 
   it("reuses the same Idempotency-Key across retries", async () => {

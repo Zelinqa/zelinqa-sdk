@@ -15,6 +15,8 @@ from typing import Any
 import pytest
 from zelinqa import (
     ZelinqaAPIError,
+    ZelinqaAttributeUnknownError,
+    ZelinqaAttributeValueUnknownError,
     ZelinqaAuthenticationError,
     ZelinqaCompilationInProgressError,
     ZelinqaCompilationTimeoutError,
@@ -67,6 +69,8 @@ API_ERROR_CLASSES = [
     ZelinqaInvalidPreviousTurnError,
     ZelinqaConstraintNoMatchError,
     ZelinqaInvalidChoiceError,
+    ZelinqaAttributeUnknownError,
+    ZelinqaAttributeValueUnknownError,
     ZelinqaConfigurationValidationError,
     ZelinqaRateLimitError,
     ZelinqaIdempotencyContentionError,

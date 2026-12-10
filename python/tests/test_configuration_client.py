@@ -17,9 +17,13 @@ from spec_examples import (
     PAGE_DE_QUESTIONS,
     csv_export_example,
     operation_example,
+    request_example,
+    shared_example,
 )
 from zelinqa import (
     AsyncZelinqaConfigurationClient,
+    AttributeChange,
+    AttributePatch,
     ObjectiveChange,
     ObjectivePatch,
     QuestionChange,
@@ -156,6 +160,26 @@ def test_get_configuration_defaults_to_published() -> None:
     assert configuration.success_informations[0].json_schema == {"type": "number", "minimum": 0}
     assert configuration.questions[2].choices[0].maps_to_value == "dans_le_mois"
     assert configuration.published_at is not None
+    # A domain without attributes reads exactly as before.
+    assert configuration.attributes is None
+    assert all(question.attribute_values is None for question in configuration.questions)
+    assert all(dimension.attribute_values is None for dimension in configuration.dimensions)
+
+
+def test_get_configuration_reads_the_attributes() -> None:
+    recorder = Recorder(json_response(200, shared_example("ConfigurationAvecAttributs")))
+    with sync_client(recorder) as client:
+        configuration = client.get_configuration(state="draft")
+
+    assert configuration.attributes is not None
+    (attribute,) = configuration.attributes
+    assert attribute.id == "customer_type"
+    assert attribute.question_id == "q_customer_type"
+    assert attribute.values == ["Particulier", "Professionnel"]
+    questions = {question.id: question for question in configuration.questions}
+    assert questions["q_siret"].attribute_values == {"customer_type": ["Professionnel"]}
+    assert questions["q_customer_type"].attribute_values is None
+    assert configuration.dimensions[1].attribute_values == {"customer_type": ["Professionnel"]}
 
 
 def test_get_configuration_can_read_the_draft() -> None:
@@ -402,6 +426,58 @@ def test_apply_changes_accepts_plain_mappings() -> None:
         )
     assert recorder.body()["changes"][0]["objective"] == {"max_turns": 8}
     assert "expected_draft_revision" not in recorder.body()
+
+
+def test_apply_changes_sends_the_documented_attribute_changes() -> None:
+    example = request_example("/v1/configuration/changes", "post", "attribut_et_rangement")
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(example["changes"])
+    assert recorder.body() == example
+
+
+def test_apply_changes_sends_an_explicit_null_question_id() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(
+            [
+                AttributeChange(
+                    operation="update",
+                    attribute=AttributePatch(id="customer_type", question_id=None),
+                ),
+                AttributeChange(
+                    operation="update",
+                    attribute=AttributePatch(id="channel", name="Canal de contact"),
+                ),
+            ]
+        )
+    detach, rename = recorder.body()["changes"]
+    assert detach["attribute"] == {"id": "customer_type", "question_id": None}
+    assert rename["attribute"] == {"id": "channel", "name": "Canal de contact"}
+
+
+def test_apply_changes_rejects_values_with_a_linked_question() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        with pytest.raises(ValueError, match="without question_id"):
+            client.apply_changes(
+                [
+                    {
+                        "entity": "attribute",
+                        "operation": "create",
+                        "attribute": {
+                            "id": "channel",
+                            "question_id": "q_channel",
+                            "values": ["Web", "Agence"],
+                        },
+                    }
+                ]
+            )
+        with pytest.raises(ValueError, match="pattern"):
+            client.apply_changes(
+                [{"entity": "attribute", "operation": "delete", "attribute": {"id": "bad id"}}]
+            )
+    assert recorder.requests == []
 
 
 def test_apply_changes_rejects_an_invalid_batch_before_sending() -> None:

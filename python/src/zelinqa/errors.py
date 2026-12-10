@@ -29,6 +29,8 @@ MAX_RETRY_AFTER_SECONDS = 30.0
 
 __all__ = [
     "ZelinqaAPIError",
+    "ZelinqaAttributeUnknownError",
+    "ZelinqaAttributeValueUnknownError",
     "ZelinqaAuthenticationError",
     "ZelinqaCompilationInProgressError",
     "ZelinqaCompilationTimeoutError",
@@ -221,6 +223,20 @@ class ZelinqaInvalidChoiceError(ZelinqaValidationError):
     """A supplied value does not belong to the published schema or choices."""
 
 
+class ZelinqaAttributeUnknownError(ZelinqaValidationError):
+    """A visitor attribute names no attribute of the domain, by id or by name.
+
+    ``details["known_attributes"]`` lists the attributes of the domain.
+    """
+
+
+class ZelinqaAttributeValueUnknownError(ZelinqaValidationError):
+    """A visitor attribute value matches no choice of its sorting question.
+
+    ``details["allowed_values"]`` lists the accepted values.
+    """
+
+
 class ZelinqaConfigurationValidationError(ZelinqaValidationError):
     """Draft validation failed. Every anomaly is reported together."""
 
@@ -256,6 +272,8 @@ _CODE_ERRORS: dict[str, type[ZelinqaAPIError]] = {
     "compilation_in_progress": ZelinqaCompilationInProgressError,
     "unknown_configuration": ZelinqaUnknownConfigurationError,
     "unknown_compilation": ZelinqaUnknownCompilationError,
+    "attribute_unknown": ZelinqaAttributeUnknownError,
+    "attribute_value_unknown": ZelinqaAttributeValueUnknownError,
 }
 
 #: The gateway answers 403 with the same opaque body for an invalid key, a

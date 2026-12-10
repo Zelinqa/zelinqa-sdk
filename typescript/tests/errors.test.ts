@@ -4,6 +4,8 @@ import {
   apiErrorFromResponse,
   GATEWAY_FORBIDDEN_MESSAGE,
   ZelinqaAPIError,
+  ZelinqaAttributeUnknownError,
+  ZelinqaAttributeValueUnknownError,
   ZelinqaAuthenticationError,
   ZelinqaClient,
   ZelinqaCompilationInProgressError,
@@ -33,6 +35,7 @@ import {
   errorExample,
   jsonResponse,
   recordFetch,
+  sharedExample,
   TEST_API_KEY,
   TEST_BASE_URL,
 } from "./helpers.js";
@@ -54,6 +57,8 @@ const BY_CODE: ReadonlyArray<readonly [string, number, Constructor]> = [
   ["compilation_in_progress", 409, ZelinqaCompilationInProgressError],
   ["unknown_configuration", 404, ZelinqaUnknownConfigurationError],
   ["unknown_compilation", 404, ZelinqaUnknownCompilationError],
+  ["attribute_unknown", 422, ZelinqaAttributeUnknownError],
+  ["attribute_value_unknown", 422, ZelinqaAttributeValueUnknownError],
 ];
 
 function envelope(code: string, details: Record<string, unknown> = {}): Record<string, unknown> {
@@ -83,6 +88,19 @@ describe("apiErrorFromResponse — envelope codes", () => {
       expect(error.details).toEqual({});
     });
   }
+
+  it("keeps the details of the documented attribute errors", () => {
+    const unknown = sharedExample("AttributInconnu");
+    const unknownError = apiErrorFromResponse(422, unknown);
+    expect(unknownError).toBeInstanceOf(ZelinqaAttributeUnknownError);
+    expect(unknownError).toBeInstanceOf(ZelinqaValidationError);
+    expect(unknownError.details).toEqual(unknown.details);
+
+    const value = sharedExample("ValeurDAttributInconnue");
+    const valueError = apiErrorFromResponse(422, value);
+    expect(valueError).toBeInstanceOf(ZelinqaAttributeValueUnknownError);
+    expect(valueError.details).toEqual(value.details);
+  });
 
   it("keeps the envelope class even on an unexpected status", () => {
     const error = apiErrorFromResponse(500, envelope("unknown_session"));

@@ -79,6 +79,7 @@ ConfigurationAuditResourceType: TypeAlias = (
         "dimension",
         "success_information",
         "question",
+        "attribute",
         "configuration",
         "api_key",
         "domain",
@@ -92,7 +93,7 @@ CompilationErrorCode: TypeAlias = (
     Literal["validation_failed", "llm_unavailable", "timeout", "internal_error"] | str
 )
 ConfigurationIssueEntity: TypeAlias = (
-    Literal["objective", "dimension", "success_information", "question"] | str
+    Literal["objective", "dimension", "success_information", "question", "attribute"] | str
 )
 ErrorCode: TypeAlias = (
     Literal[
@@ -110,6 +111,8 @@ ErrorCode: TypeAlias = (
         "compilation_in_progress",
         "unknown_configuration",
         "unknown_compilation",
+        "attribute_unknown",
+        "attribute_value_unknown",
     ]
     | str
 )
@@ -120,6 +123,35 @@ DataValue: TypeAlias = bool | int | float | str | list[bool | int | float | str]
 
 #: Short correlation facts attached to a feedback. Never conversational content.
 MetadataValue: TypeAlias = str | int | float | bool | None
+
+#: Identifier of an attribute, as sent in a change or in ``attribute_values``.
+_AttributeId: TypeAlias = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+
+#: One value of an attribute: a label, unique within its attribute ignoring case.
+#: ``|`` is reserved as the separator of the CSV export.
+AttributeValue: TypeAlias = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[^|]+$")]
+
+#: Attribute id → values. On a question, the values for which it is asked; on a
+#: dimension, the values it is reserved to. In a change, only the listed
+#: attributes are replaced, and an empty list removes the filing for that one.
+AttributeValues: TypeAlias = Annotated[
+    dict[_AttributeId, Annotated[list[AttributeValue], Field(max_length=20)]],
+    Field(max_length=10),
+]
+
+#: A choice of an attribute's sorting question: its label or its ``maps_to_value``.
+VisitorAttributeChoice: TypeAlias = Annotated[str, Field(min_length=1, max_length=500)]
+
+#: Attribute values the calling system already knows, keyed by attribute id or
+#: name. A list is accepted only when the sorting question is multiple choice.
+VisitorAttributes: TypeAlias = Annotated[
+    dict[
+        Annotated[str, Field(min_length=1, max_length=128)],
+        VisitorAttributeChoice
+        | Annotated[list[VisitorAttributeChoice], Field(min_length=1, max_length=50)],
+    ],
+    Field(max_length=10),
+]
 
 
 class ZelinqaRequestModel(BaseModel):
@@ -175,6 +207,7 @@ class SessionCreateRequest(ZelinqaRequestModel):
     client_reference: str | None = Field(default=None, min_length=1, max_length=128)
     max_turns: int | None = Field(default=None, ge=1, le=100)
     initial_history: list[InitialHistoryItem] | None = Field(default=None, max_length=100)
+    attributes: VisitorAttributes | None = None
 
 
 class PreviousTurn(ZelinqaRequestModel):
@@ -314,10 +347,16 @@ class ClientUpdates(ZelinqaRequestModel):
     data: list[DataClientUpdate] | None = Field(default=None, max_length=100)
     dimensions: list[DimensionOverrideUpdate] | None = Field(default=None, max_length=100)
     objective: ObjectiveOverrideUpdate | None = None
+    attributes: VisitorAttributes | None = None
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> ClientUpdates:
-        if self.data is None and self.dimensions is None and self.objective is None:
+        if (
+            self.data is None
+            and self.dimensions is None
+            and self.objective is None
+            and self.attributes is None
+        ):
             raise ValueError("client_updates must carry at least one field")
         return self
 
@@ -549,12 +588,17 @@ class Objective(ZelinqaResponseModel):
 
 
 class Dimension(ZelinqaResponseModel):
-    """One ordered step of the objective."""
+    """One ordered step of the objective.
+
+    ``attribute_values`` maps an attribute id to the values the dimension is
+    reserved to. It is ``None`` when the dimension is reserved to no value.
+    """
 
     id: str
     name: str
     order_position: int
     completion_role: CompletionRole
+    attribute_values: dict[str, list[str]] | None = None
 
 
 class SuccessInformation(ZelinqaResponseModel):
@@ -580,7 +624,12 @@ class ConfiguredChoice(ZelinqaResponseModel):
 
 
 class ConfiguredQuestion(ZelinqaResponseModel):
-    """A question of the corpus, as configured in Zelinqa Studio."""
+    """A question of the corpus, as configured in Zelinqa Studio.
+
+    ``attribute_values`` maps an attribute id to the values for which the
+    question is asked. It is ``None`` when the question is filed under no
+    attribute: it is then asked to everyone.
+    """
 
     id: str
     text: str
@@ -590,6 +639,20 @@ class ConfiguredQuestion(ZelinqaResponseModel):
     choices: list[ConfiguredChoice]
     dimension_id: str
     active: bool
+    attribute_values: dict[str, list[str]] | None = None
+
+
+class ConfiguredAttribute(ZelinqaResponseModel):
+    """A visitor characteristic that decides which questions are asked.
+
+    Its ``values`` are the choice labels of the linked choice question
+    (``question_id``), or values typed by hand while ``question_id`` is ``None``.
+    """
+
+    id: str
+    name: str
+    question_id: str | None
+    values: list[str]
 
 
 class DomainMetadata(ZelinqaResponseModel):
@@ -599,7 +662,10 @@ class DomainMetadata(ZelinqaResponseModel):
 
 
 class ConfigurationResponse(ZelinqaResponseModel):
-    """The four objects configured in Zelinqa Studio."""
+    """The objects configured in Zelinqa Studio.
+
+    ``attributes`` is ``None`` when the domain defines no attribute.
+    """
 
     request_id: str
     state: ConfigurationState
@@ -611,6 +677,7 @@ class ConfigurationResponse(ZelinqaResponseModel):
     dimensions: list[Dimension]
     success_informations: list[SuccessInformation]
     questions: list[ConfiguredQuestion]
+    attributes: list[ConfiguredAttribute] | None = None
 
 
 class QuestionListResponse(ZelinqaResponseModel):
@@ -714,6 +781,7 @@ class DimensionPatch(ZelinqaRequestModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     order_position: int | None = Field(default=None, ge=0)
     completion_role: CompletionRole | None = None
+    attribute_values: AttributeValues | None = None
 
 
 class DimensionChange(ZelinqaRequestModel):
@@ -756,6 +824,7 @@ class QuestionPatch(ZelinqaRequestModel):
     choices: list[ConfiguredChoice] | None = Field(default=None, max_length=50)
     dimension_id: str | None = Field(default=None, min_length=1, max_length=128)
     active: bool | None = None
+    attribute_values: AttributeValues | None = None
 
 
 class QuestionChange(ZelinqaRequestModel):
@@ -766,9 +835,38 @@ class QuestionChange(ZelinqaRequestModel):
     question: QuestionPatch
 
 
+class AttributePatch(ZelinqaRequestModel):
+    """Fields of an attribute an ``attribute`` change carries.
+
+    Link a choice question with ``question_id``: its choice labels become the
+    values. Type ``values`` by hand only while no question is linked. Sending
+    ``question_id=None`` explicitly detaches the linked question and keeps its
+    labels as typed values.
+    """
+
+    id: _AttributeId
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    question_id: str | None = Field(default=None, min_length=1, max_length=128)
+    values: list[AttributeValue] | None = Field(default=None, min_length=2, max_length=20)
+
+    @model_validator(mode="after")
+    def _values_without_question(self) -> AttributePatch:
+        if self.question_id is not None and self.values is not None:
+            raise ValueError("values are only accepted without question_id")
+        return self
+
+
+class AttributeChange(ZelinqaRequestModel):
+    """Create, update or delete an attribute."""
+
+    entity: Literal["attribute"] = "attribute"
+    operation: ChangeOperation
+    attribute: AttributePatch
+
+
 #: One configuration operation, discriminated by ``entity``.
 ConfigurationChange: TypeAlias = Annotated[
-    ObjectiveChange | DimensionChange | SuccessInformationChange | QuestionChange,
+    ObjectiveChange | DimensionChange | SuccessInformationChange | QuestionChange | AttributeChange,
     Field(discriminator="entity"),
 ]
 
@@ -834,6 +932,10 @@ SessionState: TypeAlias = SessionStateResponse
 Configuration: TypeAlias = ConfigurationResponse
 
 __all__ = [
+    "AttributeChange",
+    "AttributePatch",
+    "AttributeValue",
+    "AttributeValues",
     "AuditActorType",
     "AuditOrigin",
     "Candidate",
@@ -861,6 +963,7 @@ __all__ = [
     "ConfigurationIssueEntity",
     "ConfigurationResponse",
     "ConfigurationState",
+    "ConfiguredAttribute",
     "ConfiguredChoice",
     "ConfiguredQuestion",
     "ContextUpdate",
@@ -937,6 +1040,8 @@ __all__ = [
     "TargetStatus",
     "UnsetDataUpdate",
     "VersionInfo",
+    "VisitorAttributeChoice",
+    "VisitorAttributes",
     "ZelinqaRequestModel",
     "ZelinqaResponseModel",
 ]

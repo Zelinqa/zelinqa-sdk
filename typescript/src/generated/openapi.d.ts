@@ -16,6 +16,10 @@ export interface paths {
          * @description Renvoie les quatre objets configurés dans Zelinqa Studio : objectif,
          *     dimensions, informations de réussite et questions.
          *
+         *     Les attributs (`attributes`) n'apparaissent que si le domaine en
+         *     définit : une configuration sans attribut garde exactement la même
+         *     réponse.
+         *
          *     `state=published` (défaut) renvoie la configuration active et exige
          *     `configuration:read`. `state=draft` renvoie le brouillon en cours d'édition
          *     et exige `configuration:write`.
@@ -140,6 +144,15 @@ export interface paths {
          *     Un second publish du même domaine alors qu'un job est `queued` ou `running`
          *     retourne `409 compilation_in_progress` avec le `compilation_id` en cours.
          *
+         *     **Attributs.** Un attribut aux valeurs saisies à la main, sans question
+         *     reliée, reçoit sa question au moment de la publication : Zelinqa écrit
+         *     une question à choix dont les choix sont ces valeurs (formulée par l'IA,
+         *     à défaut selon un modèle fixe), la relie à l'attribut et lui crée son
+         *     information de réussite. La version publiée emporte les attributs et
+         *     le rangement des questions : une question rangée n'est posée qu'aux
+         *     visiteurs concernés, et la question reliée à un attribut est posée en
+         *     premier.
+         *
          *     Suivre l'avancement avec
          *     `GET /v1/configuration/compilations/{compilation_id}`.
          */
@@ -166,6 +179,12 @@ export interface paths {
          *     La pagination est par curseur opaque : passer `cursor` reçu dans
          *     `next_cursor` pour obtenir la page suivante. `next_cursor` vaut `null` sur
          *     la dernière page.
+         *
+         *     Quand le domaine définit des attributs, l'export CSV ajoute une colonne
+         *     par attribut, dans leur ordre, après `active` : l'en-tête est le nom de
+         *     l'attribut, la cellule les valeurs de rangement séparées par `|`, vide
+         *     pour une question posée à tous. Sans attribut, les colonnes restent
+         *     celles d'aujourd'hui.
          */
         get: operations["listConfigurationQuestions"];
         put?: never;
@@ -217,6 +236,13 @@ export interface paths {
          *     journal, ni dans les logs applicatifs, et n'est jamais renvoyé. Si le
          *     diagnostic des appels au modèle est activé, les données transmises sont
          *     soumises à la politique de diagnostic et de rétention applicable.
+         *
+         *     `attributes` donne d'emblée la valeur d'attributs que le système
+         *     appelant connaît déjà, par exemple le type de client lu dans le CRM, par
+         *     l'identifiant ou le nom de l'attribut. Dès le premier `/next`, tout se
+         *     passe comme si le visiteur avait répondu à la question de tri : elle
+         *     n'est jamais posée, et seules les questions rangées sous sa valeur, ou
+         *     posées à tous, peuvent sortir. Voir `VisitorAttributes`.
          */
         post: operations["createSession"];
         delete?: never;
@@ -268,6 +294,10 @@ export interface paths {
          * @description Même réducteur que `/next`, sans consommer de tour. Sert à rattraper des
          *     messages qui n'ont pas transité par Zelinqa, synchroniser une donnée déjà connue
          *     du système appelant, corriger une valeur, ou piloter une dimension.
+         *
+         *     `client_updates.attributes` donne ou corrige la valeur d'un attribut, par
+         *     son identifiant ou son nom, avec le même effet que `client_updates.data` sur
+         *     l'information de sa question de tri.
          *
          *     Un résumé (`context_update.mode: summary`) n'est la réponse d'aucune question :
          *     ses informations sont enregistrées, mais il ne résout jamais la décision en
@@ -381,6 +411,56 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * @description Crée, modifie ou supprime un attribut.
+         *
+         *     - `question_id` relie une question à choix : ses libellés deviennent les
+         *       valeurs, et l'information de réussite qui lui manque est créée dans le
+         *       même lot. Un choix renommé met à jour les rangements ; un choix
+         *       supprimé disparaît des rangements.
+         *     - `values` (2 à 20) seulement sans question reliée.
+         *     - Passer `question_id: null` sans `values` détache la question en
+         *       gardant ses libellés comme valeurs. Supprimer la question reliée a le
+         *       même effet. Son information de réussite reste en place ; un
+         *       avertissement le signale.
+         *     - Supprimer un attribut retire son rangement de toutes les questions.
+         */
+        AttributeChange: {
+            attribute: {
+                id: string;
+                name?: string;
+                question_id?: string | null;
+                values?: components["schemas"]["AttributeValue"][];
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            entity: "attribute";
+            /** @enum {string} */
+            operation: "create" | "update" | "delete";
+        };
+        /**
+         * @description Une valeur d'attribut : un libellé, unique dans son attribut sans tenir
+         *     compte de la casse. Le caractère `|` est réservé au séparateur de l'export
+         *     CSV.
+         */
+        AttributeValue: string;
+        /**
+         * @description Identifiant d'attribut → valeurs. Une liste vide vaut l'absence de
+         *     l'attribut : question toujours posée, dimension réservée à personne.
+         *
+         *     Sur une question, les valeurs pour lesquelles elle est posée. Pour un
+         *     visiteur dont la valeur est connue, la question n'est posée que si l'une
+         *     de ses valeurs figure dans la liste ; tant que sa valeur est inconnue, la
+         *     question attend. Avec plusieurs attributs, tous doivent correspondre.
+         *
+         *     Sur une dimension, les valeurs auxquelles elle est réservée : voir
+         *     `Dimension`.
+         */
+        AttributeValues: {
+            [key: string]: components["schemas"]["AttributeValue"][];
+        };
+        /**
          * @description **Invariant garanti par le moteur**, couvert par les tests de contrat :
          *     `type: open` implique `choices` vide ; tout autre type implique au moins
          *     deux choix.
@@ -411,6 +491,7 @@ export interface components {
         };
         /** @description Mises à jour explicites du système appelant, prioritaires sur l'inférence. */
         ClientUpdates: {
+            attributes?: components["schemas"]["VisitorAttributes"];
             data?: components["schemas"]["DataClientUpdate"][];
             dimensions?: components["schemas"]["DimensionOverrideUpdate"][];
             objective?: components["schemas"]["ObjectiveOverrideUpdate"];
@@ -446,11 +527,17 @@ export interface components {
             updated_at: string;
         };
         /**
-         * @description Rôle d'une dimension dans la réussite de l'objectif.
+         * @description Rôle d'une dimension dans la réussite de l'objectif. Zelinqa Studio présente
+         *     un seul choix, « Obligatoire » : `blocking` et `contributing` y apparaissent
+         *     comme obligatoires, `optional` comme non obligatoire.
          *
-         *     - `blocking` : doit être couvert pour conclure normalement ;
-         *     - `contributing` : participe au niveau de qualification exigé ;
-         *     - `optional` : améliore la conversation mais ne bloque jamais la réussite.
+         *     - `blocking` : obligatoire. Sa couverture compte dans le niveau de
+         *       qualification exigé, en moyenne avec les autres dimensions `blocking` ;
+         *     - `contributing` : obligatoire lui aussi, rôle intermédiaire que le Studio
+         *       affiche comme « Obligatoire ». Sa couverture compte dans le niveau de
+         *       qualification exigé, en moyenne avec les autres dimensions `contributing` ;
+         *     - `optional` : améliore la conversation. Ne conditionne la réussite que dans
+         *       un domaine sans dimension obligatoire qui ait des questions.
          *
          *     Le poids moteur est dérivé du rôle. Le client ne saisit aucun poids métier.
          * @enum {string}
@@ -503,9 +590,13 @@ export interface components {
             id: string;
             type: components["schemas"]["ConfigurationAuditResourceType"];
         };
-        /** @enum {string} */
-        ConfigurationAuditResourceType: "objective" | "dimension" | "success_information" | "question" | "configuration" | "api_key" | "domain";
-        ConfigurationChange: components["schemas"]["ObjectiveChange"] | components["schemas"]["DimensionChange"] | components["schemas"]["SuccessInformationChange"] | components["schemas"]["QuestionChange"];
+        /**
+         * @description Des types de ressource peuvent s'ajouter avec de nouveaux objets de
+         *     configuration : un client doit afficher un type inconnu tel quel.
+         * @enum {string}
+         */
+        ConfigurationAuditResourceType: "objective" | "dimension" | "success_information" | "question" | "attribute" | "configuration" | "api_key" | "domain";
+        ConfigurationChange: components["schemas"]["ObjectiveChange"] | components["schemas"]["DimensionChange"] | components["schemas"]["SuccessInformationChange"] | components["schemas"]["QuestionChange"] | components["schemas"]["AttributeChange"];
         ConfigurationChangesRequest: {
             /** @description Opérations appliquées dans l'ordre, atomiquement. */
             changes: components["schemas"]["ConfigurationChange"][];
@@ -546,14 +637,27 @@ export interface components {
              *     `success_information_without_active_question`,
              *     `success_information_only_in_optional_dimension`,
              *     `invalid_choice_mapping`, `duplicate_id`, `unknown_reference`,
-             *     `draft_revision_mismatch`.
+             *     `draft_revision_mismatch`, `attribute_limit_exceeded`,
+             *     `attribute_name_taken`, `attribute_values_invalid`,
+             *     `attribute_question_not_choice`, `attribute_question_taken`,
+             *     `attribute_unknown`, `attribute_value_unknown`,
+             *     `attribute_self_assignment`, `attribute_cycle`,
+             *     `attribute_question_inactive`,
+             *     `attribute_question_information_required`,
+             *     `attribute_choice_values_duplicated`,
+             *     `attribute_assignment_emptied`, `attribute_without_question`.
              *
              *     Un client doit afficher `message` et ne jamais présumer qu'il
              *     connaît tous les codes.
              */
             code: string;
-            /** @enum {string} */
-            entity?: "objective" | "dimension" | "success_information" | "question";
+            /**
+             * @description Des valeurs peuvent s'ajouter avec de nouveaux objets de
+             *     configuration : un client doit afficher une entité inconnue telle
+             *     quelle.
+             * @enum {string}
+             */
+            entity?: "objective" | "dimension" | "success_information" | "question" | "attribute";
             entity_id?: string;
             message: string;
         };
@@ -563,6 +667,12 @@ export interface components {
          *     ce sont des internes de compilation.
          */
         ConfigurationResponse: {
+            /**
+             * @description Attributs du domaine, dans leur ordre. **Présent seulement si le
+             *     domaine en définit** : une configuration sans attribut garde
+             *     exactement la réponse d'avant.
+             */
+            attributes?: components["schemas"]["ConfiguredAttribute"][];
             /** @description Renseignée pour `published`, nulle pour un brouillon jamais publié. */
             configuration_version?: string | null;
             dimensions: components["schemas"]["Dimension"][];
@@ -577,6 +687,31 @@ export interface components {
             /** @enum {string} */
             state: "published" | "draft";
             success_informations: components["schemas"]["SuccessInformation"][];
+        };
+        /**
+         * @description Une caractéristique du visiteur qui décide quelles questions lui sont
+         *     posées, par exemple « Type de client ». Ses valeurs sont les libellés des
+         *     choix de la question reliée (`question_id`), ou une liste saisie à la
+         *     main tant que cette question n'existe pas.
+         *
+         *     La question reliée est indispensable : à l'enregistrement, Zelinqa lui
+         *     crée l'information de réussite qui lui manque ; elle reste active et son
+         *     information ne se supprime pas tant qu'elle est reliée. Elle ne se range
+         *     jamais dans son propre attribut, et deux attributs ne peuvent pas
+         *     s'attendre en boucle (la question reliée de l'une rangée dans l'autre et
+         *     inversement).
+         *
+         *     Un attribut sans question reliée (`question_id: null`) reçoit la sienne à
+         *     la publication : voir `POST /v1/configuration/publish`.
+         */
+        ConfiguredAttribute: {
+            id: string;
+            /** @description Unique dans le domaine, sans tenir compte de la casse. */
+            name: string;
+            /** @description Question à choix dont les libellés sont les valeurs, `null` pour des valeurs saisies. */
+            question_id: string | null;
+            /** @description Valeurs effectives, dans l'ordre des choix de la question reliée ou de la saisie. */
+            values: components["schemas"]["AttributeValue"][];
         };
         ConfiguredChoice: {
             id: string;
@@ -596,6 +731,13 @@ export interface components {
          */
         ConfiguredQuestion: {
             active: boolean;
+            /**
+             * @description Rangement de la question par attribut. **Présent seulement s'il est
+             *     non vide**, et seuls les attributs où la question est rangée y
+             *     figurent : une question absente d'un attribut est posée à tous
+             *     pour cet attribut.
+             */
+            attribute_values?: components["schemas"]["AttributeValues"];
             choices: components["schemas"]["ConfiguredChoice"][];
             /** @description Exactement une dimension. */
             dimension_id: string;
@@ -664,6 +806,22 @@ export interface components {
          */
         DataClientUpdate: components["schemas"]["SetDataUpdate"] | components["schemas"]["UnsetDataUpdate"] | components["schemas"]["NotApplicableDataUpdate"];
         Dimension: {
+            /**
+             * @description Réservation de la dimension, même forme que le rangement d'une
+             *     question. **Présent seulement s'il est non vide** : une dimension
+             *     absente d'un attribut est réservée à personne pour cet attribut.
+             *
+             *     Poser, changer ou retirer la réservation pour un attribut donne cette
+             *     valeur à toutes les questions de la dimension pour cet attribut, sauf
+             *     à sa question de tri. Une question créée ensuite dans la dimension la
+             *     prend aussi. Chaque question reste modifiable une par une : pour
+             *     poser une question, c'est son propre rangement qui compte.
+             *
+             *     Pour un visiteur dont la valeur est connue et ne figure pas dans la
+             *     liste, la dimension ne compte plus dans l'objectif atteint : son
+             *     statut effectif devient `excluded`.
+             */
+            attribute_values?: components["schemas"]["AttributeValues"];
             completion_role: components["schemas"]["CompletionRole"];
             id: string;
             name: string;
@@ -671,6 +829,13 @@ export interface components {
         };
         DimensionChange: {
             dimension: {
+                /**
+                 * @description Remplace la réservation des seuls attributs cités ; les autres
+                 *     restent inchangés. Une liste vide retire la réservation pour cet
+                 *     attribut. Les questions de la dimension prennent la nouvelle
+                 *     valeur pour cet attribut, sauf sa question de tri.
+                 */
+                attribute_values?: components["schemas"]["AttributeValues"];
                 completion_role?: components["schemas"]["CompletionRole"];
                 id: string;
                 name?: string;
@@ -721,6 +886,12 @@ export interface components {
              *     force `covered` ; `not_achieved` conserve le statut calculé sauf que
              *     `covered` redevient `in_progress` ; `excluded` retire la dimension de
              *     la sélection et des agrégations de l'objectif.
+             *
+             *     Sans override, une dimension vaut aussi `excluded` quand les attributs
+             *     du visiteur l'écartent : toutes ses questions sont exclues, ou elle est
+             *     réservée (`attribute_values`) à des valeurs différentes de celle, connue,
+             *     du visiteur. Elle ne compte alors plus dans l'objectif atteint ; une
+             *     question qu'elle contient reste posée selon son propre rangement.
              * @enum {string}
              */
             effective_status: "not_started" | "in_progress" | "covered" | "blocked" | "excluded";
@@ -744,9 +915,13 @@ export interface components {
         };
         /**
          * @description Catalogue fermé des erreurs métier V1.
+         *
+         *     `attribute_unknown` et `attribute_value_unknown` ne sont renvoyés qu'à
+         *     une requête qui porte `attributes` (création de session) ou
+         *     `client_updates.attributes`.
          * @enum {string}
          */
-        ErrorCode: "unauthorized" | "insufficient_scope" | "idempotency_contention" | "state_version_conflict" | "idempotency_key_reused" | "unknown_session" | "invalid_previous_turn" | "constraint_no_match" | "invalid_choice" | "compiled_artifact_unavailable" | "configuration_validation_failed" | "compilation_in_progress" | "unknown_configuration" | "unknown_compilation";
+        ErrorCode: "unauthorized" | "insufficient_scope" | "idempotency_contention" | "state_version_conflict" | "idempotency_key_reused" | "unknown_session" | "invalid_previous_turn" | "constraint_no_match" | "invalid_choice" | "compiled_artifact_unavailable" | "configuration_validation_failed" | "compilation_in_progress" | "unknown_configuration" | "unknown_compilation" | "attribute_unknown" | "attribute_value_unknown";
         /** @description Enveloppe uniforme de toutes les erreurs métier. */
         ErrorEnvelope: {
             code: components["schemas"]["ErrorCode"];
@@ -866,7 +1041,13 @@ export interface components {
              */
             max_turns: number;
             name: string;
-            /** @description Force avec laquelle l'ordre des dimensions influence la sélection. */
+            /**
+             * @description Force avec laquelle l'ordre des dimensions influence la sélection. Seul `1`
+             *     est un ordre strict, l'interrupteur « Ordre strict » de Zelinqa Studio : une
+             *     dimension après l'autre, dans l'ordre. Toute valeur inférieure est un ordre
+             *     indicatif, plus marqué à mesure qu'elle augmente (le Studio écrit `0.35`) :
+             *     une question plus loin peut passer avant quand elle est bien plus utile.
+             */
             order_strength: number;
             qualification_level: components["schemas"]["QualificationLevel"];
         };
@@ -1047,12 +1228,17 @@ export interface components {
             expected_draft_revision?: number;
         };
         /**
-         * @description Exigence de couverture des dimensions `contributing`.
+         * @description Exigence de couverture des dimensions obligatoires. La couverture moyenne des
+         *     dimensions `blocking` et celle des dimensions `contributing` doivent chacune
+         *     atteindre le seuil du niveau. Une dimension sans question n'entre dans aucune
+         *     moyenne. Dans un domaine sans dimension obligatoire qui ait des questions,
+         *     toutes les dimensions, `optional` comprises, forment une seule moyenne.
          *
-         *     - `essential` : seules les informations de réussite et les dimensions
-         *       `blocking` sont exigés ;
-         *     - `balanced` : couverture moyenne des `contributing` exigée à `0.80` ;
-         *     - `deep` : couverture moyenne des `contributing` exigée à `1.00`.
+         *     - `essential` : seules les informations de réussite sont exigées, sans
+         *       couverture minimale ; sans information de réussite, le seuil de `balanced`
+         *       s'applique ;
+         *     - `balanced` : couverture moyenne exigée à `0.80` ;
+         *     - `deep` : couverture moyenne exigée à `1.00`.
          * @enum {string}
          */
         QualificationLevel: "essential" | "balanced" | "deep";
@@ -1066,6 +1252,13 @@ export interface components {
             operation: "create" | "update" | "delete";
             question: {
                 active?: boolean;
+                /**
+                 * @description Remplace le rangement des seuls attributs cités ; les autres
+                 *     restent inchangés. Une liste vide rend la question posée à tous
+                 *     pour cet attribut. Les valeurs sont reconnues sans tenir
+                 *     compte de la casse.
+                 */
+                attribute_values?: components["schemas"]["AttributeValues"];
                 choices?: components["schemas"]["ConfiguredChoice"][];
                 dimension_id?: string;
                 id: string;
@@ -1163,6 +1356,7 @@ export interface components {
          *     active au moment de sa création.
          */
         SessionCreateRequest: {
+            attributes?: components["schemas"]["VisitorAttributes"];
             /** @description Référence opaque de l'intégrateur, renvoyée telle quelle pour corrélation. */
             client_reference?: string;
             /**
@@ -1234,7 +1428,8 @@ export interface components {
          *       arrêt sans analyser le tour ni modifier la session ;
          *     - `no_question_available` : aucune question identifiable ne subsiste après
          *       application des exclusions dures — question inactive, dimension exclu par
-         *       le client, contrainte stricte de l'appel.
+         *       le client, contrainte stricte de l'appel — ni en repli : une question
+         *       refusée ne revient jamais, une question déjà reposée une fois non plus.
          *
          *     Les autres situations terminales remontent par `warnings`, la conversation
          *     restant décidée par l'appelant.
@@ -1299,6 +1494,38 @@ export interface components {
             engine_version: string;
             /** @description À renvoyer dans la mutation suivante de cette session. */
             state_version: number;
+        };
+        /** @description Libellé d'un choix de la question de tri, ou sa valeur `maps_to_value`. */
+        VisitorAttributeChoice: string;
+        /**
+         * @description Valeurs d'attributs déjà connues du système appelant, par exemple le
+         *     type de client lu dans le CRM. La clé désigne l'attribut par son
+         *     identifiant, ou à défaut par son nom, sans tenir compte de la casse ni
+         *     des espaces en trop. La valeur est un choix de sa question de tri : sa
+         *     valeur `maps_to_value` exacte, ou à défaut son libellé, sans tenir compte
+         *     de la casse ni des espaces en trop. Une liste de choix n'est
+         *     acceptée que si la question de tri est à choix multiple ; une liste d'un
+         *     seul choix vaut ce choix.
+         *
+         *     L'effet est exactement celui d'une réponse du visiteur à la question de
+         *     tri : l'information reliée devient confirmée, avec la priorité du client.
+         *     La question de tri n'est donc jamais posée, et les questions rangées
+         *     sous d'autres valeurs ne sortent plus. C'est l'équivalent d'un
+         *     `client_updates.data` sur l'information de la question de tri, sans
+         *     avoir à connaître son identifiant ni ses valeurs internes.
+         *
+         *     Un attribut inconnu, ou un domaine sans attribut, produit
+         *     `422 attribute_unknown` ; une valeur qui ne correspond à aucun choix
+         *     produit `422 attribute_value_unknown`. Plusieurs valeurs pour une question
+         *     de tri à choix unique, le même attribut donné deux fois (identifiant et
+         *     nom), ou la même information donnée aussi dans `client_updates.data`
+         *     produisent `422 invalid_choice`. Rien n'est appliqué en cas d'erreur.
+         * @example {
+         *       "Type de client": "Professionnel"
+         *     }
+         */
+        VisitorAttributes: {
+            [key: string]: components["schemas"]["VisitorAttributeChoice"] | components["schemas"]["VisitorAttributeChoice"][];
         };
     };
     responses: {
@@ -1436,7 +1663,10 @@ export interface components {
         };
         /**
          * @description Le tour précédent est incohérent, ou les contraintes de l'appel ne laissent
-         *     aucune question possible.
+         *     aucune question possible, ou un attribut de `client_updates.attributes`
+         *     est inconnu ou sans choix correspondant (`attribute_unknown`,
+         *     `attribute_value_unknown`, aussi renvoyés par la création de session et
+         *     par `/events`).
          *     HTTP 422 `invalid_previous_turn` also applies when an open question has
          *     no non-blank `previous_turn.user_text` and its outcome is neither
          *     `asked_no_answer` nor `refused`. Validation runs before model analysis.
@@ -1809,6 +2039,18 @@ export interface operations {
             query?: {
                 /** @description Filtre sur le drapeau d'activation. */
                 active?: boolean;
+                /**
+                 * @description Ne garde que les questions rangées dans cet attribut (liste de
+                 *     valeurs non vide). Les questions posées à tous pour cet attribut
+                 *     sont exclues, sauf avec `include_unassigned=true`.
+                 */
+                attribute_id?: string;
+                /**
+                 * @description Avec `attribute_id` seulement : ne garde que les questions dont le
+                 *     rangement dans cet attribut contient cette valeur (sans tenir
+                 *     compte de la casse).
+                 */
+                attribute_value?: string;
                 /** @description Curseur opaque renvoyé par l'appel précédent. */
                 cursor?: string;
                 dimension_id?: string;
@@ -1817,6 +2059,20 @@ export interface operations {
                  *     corpus filtré en `text/csv`.
                  */
                 format?: "json" | "csv";
+                /**
+                 * @description Avec `attribute_id` et `attribute_value` seulement : garde aussi les
+                 *     questions posées à tous pour cet attribut, c'est-à-dire non
+                 *     rangées dans celle-ci, dont sa question de tri. La liste est alors
+                 *     celle des questions qu'un visiteur de cette valeur peut recevoir,
+                 *     au regard de ce seul attribut : une question rangée aussi dans
+                 *     un autre attribut ne lui est posée que si cet autre attribut
+                 *     correspond également.
+                 *
+                 *     `false` par défaut : seules les questions rangées sous la valeur.
+                 *     `true` sans `attribute_id` et `attribute_value` est refusé
+                 *     (`configuration_validation_failed`, anomalie `invalid_request`).
+                 */
+                include_unassigned?: boolean;
                 limit?: number;
                 /** @description Recherche textuelle simple sur le libellé de la question. */
                 search?: string;

@@ -157,6 +157,16 @@ export class ZelinqaValidationError extends ZelinqaAPIError {}
 export class ZelinqaInvalidPreviousTurnError extends ZelinqaValidationError {}
 export class ZelinqaConstraintNoMatchError extends ZelinqaValidationError {}
 export class ZelinqaInvalidChoiceError extends ZelinqaValidationError {}
+/**
+ * `422 attribute_unknown` — a visitor attribute names no attribute of the
+ * domain, by id or by name. `details.known_attributes` lists them.
+ */
+export class ZelinqaAttributeUnknownError extends ZelinqaValidationError {}
+/**
+ * `422 attribute_value_unknown` — a visitor attribute value matches no choice of
+ * its sorting question. `details.allowed_values` lists the accepted values.
+ */
+export class ZelinqaAttributeValueUnknownError extends ZelinqaValidationError {}
 
 /** `422 configuration_validation_failed` — the draft is not applicable or not publishable. */
 export class ZelinqaConfigurationValidationError extends ZelinqaValidationError {
@@ -248,6 +258,8 @@ const BY_CODE: Readonly<Record<string, ZelinqaAPIErrorClass>> = Object.freeze({
   compilation_in_progress: ZelinqaCompilationInProgressError,
   unknown_configuration: ZelinqaUnknownConfigurationError,
   unknown_compilation: ZelinqaUnknownCompilationError,
+  attribute_unknown: ZelinqaAttributeUnknownError,
+  attribute_value_unknown: ZelinqaAttributeValueUnknownError,
 });
 
 function byStatus(statusCode: number): ZelinqaAPIErrorClass {

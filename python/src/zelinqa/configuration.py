@@ -122,6 +122,9 @@ def _dump(model: ConfigurationChangesRequest | PublishRequest) -> dict[str, Any]
         for change, wire in zip(model.changes, payload["changes"], strict=True):
             if change.entity == "question" and "selection_mode" in change.question.model_fields_set:
                 wire["question"]["selection_mode"] = change.question.selection_mode
+            # An explicit ``question_id: null`` detaches the linked question.
+            if change.entity == "attribute" and "question_id" in change.attribute.model_fields_set:
+                wire["attribute"]["question_id"] = change.attribute.question_id
     return payload
 
 
