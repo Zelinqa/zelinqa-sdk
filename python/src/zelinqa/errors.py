@@ -231,7 +231,7 @@ class ZelinqaAttributeUnknownError(ZelinqaValidationError):
 
 
 class ZelinqaAttributeValueUnknownError(ZelinqaValidationError):
-    """A visitor attribute value matches no choice of its sorting question.
+    """A visitor attribute value matches no choice of its linked question.
 
     ``details["allowed_values"]`` lists the accepted values.
     """

@@ -17,8 +17,8 @@ domain without attributes works exactly as before.
   adopt the returned state. `client_updates.attributes` is also accepted by
   `next()` and `apply_events()` / `applyEvents()`.
 - Configuration: attributes are created, updated and deleted with
-  `apply_changes()` / `applyChanges()`; questions and dimensions are filed with
-  `attribute_values`. An explicit `question_id=None` (Python) or
+  `apply_changes()` / `applyChanges()`; questions are sorted under values, and
+  dimensions (sub-goals) reserved for values, with `attribute_values`. An explicit `question_id=None` (Python) or
   `question_id: null` detaches the linked question. `get_configuration()`
   returns `attributes`, and each question and dimension its `attribute_values`.
 - Question listing: `list_questions`, `iter_questions` and

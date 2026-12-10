@@ -226,10 +226,10 @@ class ZelinqaConfigurationClient:
     ) -> QuestionListResponse:
         """Read one cursor page of the question corpus.
 
-        ``attribute_id`` keeps the questions filed under that attribute, and
-        ``attribute_value``, with ``attribute_id``, those filed under that value
+        ``attribute_id`` keeps the questions sorted under that attribute, and
+        ``attribute_value``, with ``attribute_id``, those sorted under that value
         (ignoring case). ``include_unassigned=True``, with both, also keeps the
-        questions asked to everyone for that attribute: the list is then what a
+        questions asked in all cases for that attribute: the list is then what a
         visitor with that value can be asked, as far as this attribute goes.
         """
 
@@ -304,7 +304,7 @@ class ZelinqaConfigurationClient:
 
         When the domain defines attributes, the export has one column per
         attribute after ``active``, named after it, with the question's values
-        joined by ``|`` (empty for a question asked to everyone).
+        joined by ``|`` (empty for a question asked in all cases).
         """
 
         attempt = self._executor.send(
@@ -499,10 +499,10 @@ class AsyncZelinqaConfigurationClient:
     ) -> QuestionListResponse:
         """Read one cursor page of the question corpus.
 
-        ``attribute_id`` keeps the questions filed under that attribute, and
-        ``attribute_value``, with ``attribute_id``, those filed under that value
+        ``attribute_id`` keeps the questions sorted under that attribute, and
+        ``attribute_value``, with ``attribute_id``, those sorted under that value
         (ignoring case). ``include_unassigned=True``, with both, also keeps the
-        questions asked to everyone for that attribute: the list is then what a
+        questions asked in all cases for that attribute: the list is then what a
         visitor with that value can be asked, as far as this attribute goes.
         """
 
@@ -578,7 +578,7 @@ class AsyncZelinqaConfigurationClient:
 
         When the domain defines attributes, the export has one column per
         attribute after ``active``, named after it, with the question's values
-        joined by ``|`` (empty for a question asked to everyone).
+        joined by ``|`` (empty for a question asked in all cases).
         """
 
         attempt = await self._executor.send(

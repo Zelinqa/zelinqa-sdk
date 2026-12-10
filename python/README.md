@@ -68,7 +68,7 @@ session reaches `max_turns`, the decision has `action == "stop"` and
 
 - Run conversations, resume sessions, add context and record business feedback.
 - Pass visitor attributes, such as a customer type, so that only the questions
-  filed for that visitor are asked.
+  meant for that visitor are asked.
 - Use `AsyncZelinqaClient` with `await` for asynchronous applications.
 - Read questions, edit drafts and publish with `ZelinqaConfigurationClient`
   and the corresponding configuration scopes.

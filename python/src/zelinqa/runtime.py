@@ -60,7 +60,7 @@ ClientUpdatesInput = ClientUpdates | Mapping[str, Any]
 SelectionInput = SelectionOptions | Mapping[str, Any]
 InitialHistoryInput = Sequence[InitialHistoryItem | Mapping[str, Any]]
 #: Attribute id or name → a choice label (or ``maps_to_value``) of its sorting
-#: question, or several for a multiple-choice sorting question.
+#: question, or several for a multiple-choice linked question.
 VisitorAttributesInput = Mapping[str, str | Sequence[str]]
 
 
@@ -214,7 +214,7 @@ class ZelinqaClient:
 
         ``attributes`` gives the value of attributes the calling system already
         knows, such as a customer type read from a CRM, keyed by attribute id or
-        name. The sorting question of each one is then never asked.
+        name. The linked question of each one is then never asked.
         """
 
         attempt = self._executor.send(
@@ -484,7 +484,7 @@ class Session:
 
         Sends ``client_updates.attributes`` to ``/events`` with the tracked
         version, keyed by attribute id or name. The effect is that of an answer
-        to each attribute's sorting question; the pending decision is
+        to each attribute's linked question; the pending decision is
         recomputed. To send attributes with a turn instead, pass
         ``client_updates={"attributes": ...}`` to :meth:`next`.
         """
@@ -576,7 +576,7 @@ class AsyncZelinqaClient:
 
         ``attributes`` gives the value of attributes the calling system already
         knows, such as a customer type read from a CRM, keyed by attribute id or
-        name. The sorting question of each one is then never asked.
+        name. The linked question of each one is then never asked.
         """
 
         attempt = await self._executor.send(
@@ -835,7 +835,7 @@ class AsyncSession:
 
         Sends ``client_updates.attributes`` to ``/events`` with the tracked
         version, keyed by attribute id or name. The effect is that of an answer
-        to each attribute's sorting question; the pending decision is
+        to each attribute's linked question; the pending decision is
         recomputed. To send attributes with a turn instead, pass
         ``client_updates={"attributes": ...}`` to :meth:`next`.
         """

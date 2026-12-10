@@ -330,24 +330,24 @@ for element in applied.created or []:
 ## Visitor attributes
 
 An attribute is a characteristic of the visitor, such as a customer type, that
-decides which questions are asked. Its values are the choice labels of a linked
-choice question, its sorting question. A question filed under some values is
-asked only to visitors whose value matches; a question filed under none is
-asked to everyone. A domain without attributes works exactly as before.
+decides which questions are asked. Its values are the choice labels of its
+linked question, a choice question. A question sorted under some values is
+asked only to visitors whose value matches; a question sorted under none is
+asked in all cases. A domain without attributes works exactly as before.
 
 ### In a conversation
 
 Give the attributes your system already knows when the session starts, and
 update them when you learn them later. Keys are attribute ids or names; values
-are a choice label (or its `maps_to_value`) of the sorting question, ignoring
-case and extra spaces. A list of labels is accepted only when the sorting
+are a choice label (or its `maps_to_value`) of the linked question, ignoring
+case and extra spaces. A list of labels is accepted only when the linked
 question is multiple choice.
 
 ```python
 from zelinqa import ZelinqaClient
 
 with ZelinqaClient() as client:
-    # The CRM knows the customer type: the sorting question is never asked.
+    # The CRM knows the customer type: the linked question is never asked.
     session = client.start_session(
         client_reference="crm-lead-8844",
         attributes={"Customer type": "Business"},
@@ -360,7 +360,7 @@ with ZelinqaClient() as client:
 ```
 
 `set_attributes()` sends `client_updates.attributes` to `/events` with the
-tracked `state_version`; the effect is that of an answer to the sorting
+tracked `state_version`; the effect is that of an answer to the linked
 question, and the pending decision is recomputed. To send attributes with a
 turn, pass `client_updates={"attributes": {...}}` to `next()`. With explicit
 versions, use `client.create_session(attributes=...)` and
@@ -368,8 +368,11 @@ versions, use `client.create_session(attributes=...)` and
 
 An attribute the domain does not define raises `ZelinqaAttributeUnknownError`
 (`details["known_attributes"]`); a value that matches no choice raises
-`ZelinqaAttributeValueUnknownError` (`details["allowed_values"]`). Nothing is
-applied in either case.
+`ZelinqaAttributeValueUnknownError` (`details["allowed_values"]`). Several
+labels for a single-choice linked question, the same attribute given both by
+id and by name, or an attribute also sent in `client_updates.data`, raise
+`ZelinqaInvalidChoiceError`. Nothing is applied in any of
+these cases.
 
 ### In the configuration
 
@@ -419,19 +422,21 @@ with ZelinqaConfigurationClient() as studio:
     print([question.id for question in page.questions])
 ```
 
-- An attribute with typed values receives its sorting question at publication.
+- An attribute with typed values receives its linked question at publication.
   `question_id=None` in an update detaches the linked question and keeps its
   labels as typed values; deleting an attribute removes it from every question.
-- `attribute_values` on a question replaces its filing for the listed attributes
-  only; an empty list asks it to everyone for that attribute. On a dimension, it
-  reserves the dimension to those values.
+- `attribute_values` on a question replaces its sorting for the listed attributes
+  only; an empty list asks it in all cases for that attribute. On a dimension
+  (a sub-goal), it reserves the dimension for those values.
 - `get_configuration()` returns `attributes` (`None` when the domain defines
   none), and each question and dimension its `attribute_values`.
 - `list_questions`, `iter_questions` and `export_questions_csv` accept
   `attribute_id`, `attribute_value` and `include_unassigned`. With
-  `include_unassigned=True`, the list also keeps the questions asked to
-  everyone: what a visitor with that value can be asked, as far as this
-  attribute goes. The CSV export has one column per attribute.
+  `include_unassigned=True`, the list also keeps the questions asked in all
+  cases: what a visitor with that value can be asked, as far as this attribute
+  goes. `include_unassigned=True` without both other filters is refused with
+  `ZelinqaConfigurationValidationError`. The CSV export has one column per
+  attribute.
 
 ## Errors
 

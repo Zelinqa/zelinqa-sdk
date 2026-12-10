@@ -43,7 +43,7 @@ export type StructuredAnswer = Schemas["StructuredAnswer"];
 export type ClientUpdates = Schemas["ClientUpdates"];
 /** Attribute values the calling system already knows, keyed by attribute id or name. */
 export type VisitorAttributes = Schemas["VisitorAttributes"];
-/** A choice of an attribute's sorting question: its label or its `maps_to_value`. */
+/** A choice of an attribute's linked question: its label or its `maps_to_value`. */
 export type VisitorAttributeChoice = Schemas["VisitorAttributeChoice"];
 export type DataClientUpdate = Schemas["DataClientUpdate"];
 export type SetDataUpdate = Schemas["SetDataUpdate"];
@@ -155,13 +155,13 @@ export interface ListQuestionsQuery {
   readonly active?: boolean;
   readonly type?: QuestionType;
   readonly search?: string;
-  /** Keeps the questions filed under this attribute. */
+  /** Keeps the questions sorted under this attribute. */
   readonly attribute_id?: string;
-  /** With `attribute_id`: keeps the questions filed under this value (case-insensitive). */
+  /** With `attribute_id`: keeps the questions sorted under this value (case-insensitive). */
   readonly attribute_value?: string;
   /**
-   * With `attribute_id` and `attribute_value`: also keeps the questions asked to
-   * everyone for this attribute, i.e. what a visitor with that value can be asked
+   * With `attribute_id` and `attribute_value`: also keeps the questions asked in
+   * all cases for this attribute, i.e. what a visitor with that value can be asked
    * as far as this attribute goes.
    */
   readonly include_unassigned?: boolean;

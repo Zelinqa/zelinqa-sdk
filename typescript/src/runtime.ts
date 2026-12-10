@@ -57,7 +57,7 @@ export class ZelinqaClient {
    *
    * `attributes` gives the value of attributes the calling system already knows,
    * such as a customer type read from a CRM, keyed by attribute id or name. The
-   * sorting question of each one is then never asked.
+   * linked question of each one is then never asked.
    */
   public async createSession(
     body: SessionCreateRequest = {},
@@ -251,7 +251,7 @@ export class Session {
   /**
    * Gives or corrects visitor attributes without consuming a turn: sends
    * `client_updates.attributes` to `applyEvents` with the tracked `state_version`.
-   * The effect is that of an answer to each attribute's sorting question; the
+   * The effect is that of an answer to each attribute's linked question; the
    * pending decision is recomputed. To send attributes with a turn instead, pass
    * `client_updates: { attributes }` to `next`.
    */

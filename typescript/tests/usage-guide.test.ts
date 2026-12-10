@@ -80,7 +80,7 @@ describe("visitor attributes guide", () => {
     expect(log).toHaveBeenCalledWith(true);
   });
 
-  it("creates attributes, files a question and lists the filed questions", async () => {
+  it("creates attributes, sorts a question and lists the sorted questions", async () => {
     const changes = responseExample("/v1/configuration/changes", "post", "200");
     const filed = {
       id: "q_company_number",
