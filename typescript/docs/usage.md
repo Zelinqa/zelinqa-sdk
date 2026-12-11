@@ -38,6 +38,12 @@ keeps the key in a private field, writes it to exactly one place — the
 `Authorization` header — and never puts it in an error, a message, a stack trace
 or the output of `toString()`.
 
+Both clients refuse to run in a browser: where `window` and `document` both
+exist, the constructor throws an `Error` that explains why. Pass
+`dangerouslyAllowBrowser: true` only for a key you accept to expose, such as one
+the user typed in, or in a test environment that simulates a browser (jsdom,
+happy-dom).
+
 Use separate keys with least-privilege scopes: `runtime` for conversations,
 `configuration:read` / `configuration:write` / `configuration:publish` for
 management. Zelinqa Studio shows a raw key only once.
@@ -52,9 +58,9 @@ management. Zelinqa Studio shows a raw key only once.
 ```ts
 import { ZelinqaClient, ZelinqaConfigurationClient } from "@zelinqa/sdk";
 
-const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_RUNTIME_KEY ?? "" });
+const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_API_KEY ?? "" });
 const configuration = new ZelinqaConfigurationClient({
-  apiKey: process.env.ZELINQA_CONFIGURATION_KEY ?? "",
+  apiKey: process.env.ZELINQA_CONFIGURATION_API_KEY ?? "",
 });
 ```
 
@@ -62,11 +68,12 @@ Constructor options (both clients):
 
 | Option | Default | Meaning |
 |---|---|---|
-| `apiKey` | — | required; the SDK never reads the environment for you |
+| `apiKey` | `ZELINQA_API_KEY` | read from `process.env` when omitted, where the runtime has one; the configuration client reads `ZELINQA_CONFIGURATION_API_KEY` first |
 | `baseUrl` | `https://api.zelinqa.ai` | absolute HTTP(S) origin, no credentials, query or fragment |
 | `timeoutMs` | `30000` | per-attempt timeout |
 | `maxRetries` | `2` | retries after the first attempt |
 | `fetch` | global `fetch` | inject your own for tests or exotic runtimes |
+| `dangerouslyAllowBrowser` | `false` | let the client run in a browser, where every visitor can read the key |
 
 Every method takes an optional `{ idempotencyKey?, signal? }` as its last
 argument.
@@ -319,7 +326,7 @@ question is multiple choice.
 ```ts
 import { ZelinqaClient } from "@zelinqa/sdk";
 
-const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_RUNTIME_KEY ?? "" });
+const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_API_KEY ?? "" });
 
 // The CRM knows the customer type: the linked question is never asked.
 const session = await runtime.startSession({
@@ -348,6 +355,9 @@ name, or an attribute also sent in `client_updates.data`, raise
 `ZelinqaInvalidChoiceError`. Nothing is applied in any of these
 cases.
 
+An empty `attributes` object, `{}`, names no attribute: the SDK throws a
+`TypeError` before any request.
+
 ### In the configuration
 
 Attributes are created, updated and deleted with `applyChanges`, like the other
@@ -358,7 +368,7 @@ element; otherwise leave it out and read the generated one from `created`.
 import { ZelinqaConfigurationClient } from "@zelinqa/sdk";
 
 const configuration = new ZelinqaConfigurationClient({
-  apiKey: process.env.ZELINQA_CONFIGURATION_KEY ?? "",
+  apiKey: process.env.ZELINQA_CONFIGURATION_API_KEY ?? "",
 });
 
 const applied = await configuration.applyChanges({
@@ -425,7 +435,7 @@ raise native JavaScript errors.
 | `ZelinqaAuthenticationError` | `401` (no `Authorization` header) **or** `403` without a V1 envelope: key invalid, revoked, expired, or missing the scope the gateway requires for the route |
 | `ZelinqaInsufficientScopeError` | `403` with `insufficient_scope`: the service's dynamic check — today only `?state=draft` without `configuration:write`. Carries `requiredScopes` / `grantedScopes` |
 | `ZelinqaNotFoundError` | `404`; specialised as `ZelinqaUnknownSessionError`, `ZelinqaUnknownConfigurationError`, `ZelinqaUnknownCompilationError` |
-| `ZelinqaConflictError` | `409`; specialised as `ZelinqaStateVersionConflictError` (`suppliedStateVersion`, `currentStateVersion`), `ZelinqaIdempotencyKeyReusedError`, `ZelinqaCompilationInProgressError` (`compilationId`, `compilationStatus`) |
+| `ZelinqaConflictError` | `409`; specialised as `ZelinqaStateVersionConflictError` (`suppliedStateVersion`, `currentStateVersion`), `ZelinqaIdempotencyKeyReusedError` (`idempotencyKey`), `ZelinqaCompilationInProgressError` (`compilationId`, `compilationStatus`) |
 | `ZelinqaCompiledArtifactUnavailableError` | `410`: the artifact pinned by the session is unreachable |
 | `ZelinqaValidationError` | `422`; specialised as `ZelinqaInvalidPreviousTurnError`, `ZelinqaConstraintNoMatchError`, `ZelinqaInvalidChoiceError`, `ZelinqaAttributeUnknownError`, `ZelinqaAttributeValueUnknownError`, `ZelinqaConfigurationValidationError` (`issues`) |
 | `ZelinqaRateLimitError` | `429`; retried automatically first |
@@ -452,7 +462,8 @@ The gateway cannot tell an invalid key from an under-scoped one — both are a b
 - Backoff: 0.5 s, 1 s, 2 s … capped at 10 s, with jitter. `Retry-After` (seconds
   or HTTP-date) and `details.retry_after_seconds` win, capped at 30 s.
 - `timeoutMs` applies **per attempt**, via an `AbortController` combined with the
-  `signal` you pass.
+  `signal` you pass. Both cover the whole response, body included: a body that
+  stalls after the headers ends the attempt once `timeoutMs` has elapsed.
 
 ```ts
 const controller = new AbortController();
@@ -471,7 +482,7 @@ runtime whose global `fetch` you would rather not use.
 
 ```ts
 const client = new ZelinqaClient({
-  apiKey: process.env.ZELINQA_RUNTIME_KEY ?? "",
+  apiKey: process.env.ZELINQA_API_KEY ?? "",
   fetch: async (input, init) => {
     const started = Date.now();
     const response = await fetch(input, init);
@@ -481,6 +492,32 @@ const client = new ZelinqaClient({
   },
 });
 ```
+
+### Optional: keep idle connections longer
+
+Node.js closes an idle `fetch` connection after 4 s, so a conversation that
+calls the API every few seconds opens a new connection, with a new TLS
+handshake, for most calls. To keep one for 50 s, add
+[undici](https://github.com/nodejs/undici) to your project (`pnpm add undici`;
+undici 8 needs Node.js 22.19 or later, use `undici@7` before) and pass its
+`fetch` with an `Agent`. This is optional: the SDK itself has no dependency.
+
+```ts
+import { type Fetch, ZelinqaClient } from "@zelinqa/sdk";
+import { Agent, fetch, type RequestInit } from "undici";
+
+// Keep an idle connection for 50 s instead of 4 s.
+const dispatcher = new Agent({ keepAliveTimeout: 50_000 });
+
+const client = new ZelinqaClient({
+  // The SDK calls fetch(url, init) with a URL string. undici's types differ
+  // slightly from the DOM ones the SDK declares, hence the cast.
+  fetch: ((url: string, init: RequestInit) =>
+    fetch(url, { ...init, dispatcher })) as unknown as Fetch,
+});
+```
+
+Keep one client, and so one `Agent`, for the life of your process.
 
 ## Types
 

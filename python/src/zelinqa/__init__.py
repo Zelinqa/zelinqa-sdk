@@ -46,6 +46,7 @@ from .errors import (
     ZelinqaUnknownCompilationError,
     ZelinqaUnknownConfigurationError,
     ZelinqaUnknownSessionError,
+    ZelinqaUsageError,
     ZelinqaValidationError,
 )
 from .models import (
@@ -104,6 +105,7 @@ from .models import (
     DimensionProgress,
     DimensionSelection,
     DimensionSelectionMode,
+    DomainMetadata,
     ErrorCode,
     ErrorEnvelope,
     ExcludeDimensionOverride,
@@ -229,6 +231,7 @@ __all__ = [
     "DimensionProgress",
     "DimensionSelection",
     "DimensionSelectionMode",
+    "DomainMetadata",
     "ErrorCode",
     "ErrorEnvelope",
     "ExcludeDimensionOverride",
@@ -314,6 +317,7 @@ __all__ = [
     "ZelinqaUnknownCompilationError",
     "ZelinqaUnknownConfigurationError",
     "ZelinqaUnknownSessionError",
+    "ZelinqaUsageError",
     "ZelinqaValidationError",
     "__version__",
     "answer_turn",

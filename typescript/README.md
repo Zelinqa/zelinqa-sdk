@@ -97,7 +97,33 @@ Keep API keys out of browser code, mobile apps, logs and source control. A free 
 
 ## Your first conversation
 
-Both examples ask one question in the console, send the person's reply and read the next decision. For choice questions, enter one of the displayed labels exactly.
+Open a session, show the first question and send the person's reply:
+
+**Python**
+
+```python
+from zelinqa import ZelinqaClient
+
+client = ZelinqaClient()  # reads ZELINQA_API_KEY
+session = client.start_session()
+decision = session.next()
+print(decision.candidates[0].text)
+decision = session.answer("We want to qualify the requests from our website.")
+```
+
+**TypeScript**
+
+```ts
+import { ZelinqaClient } from "@zelinqa/sdk";
+
+const client = new ZelinqaClient(); // reads ZELINQA_API_KEY
+const session = await client.startSession();
+let decision = await session.next();
+console.log(decision.candidates[0]?.text);
+decision = await session.answer({ userText: "We want to qualify the requests from our website." });
+```
+
+`answer()` records the reply and returns the next decision. The complete examples below ask one question in the console, handle choices and empty replies, and read the next decision. For choice questions, enter one of the displayed labels exactly.
 
 **Python**
 
@@ -132,7 +158,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { ZelinqaClient } from "@zelinqa/sdk";
 
-const client = new ZelinqaClient({ apiKey: process.env.ZELINQA_API_KEY ?? "" });
+const client = new ZelinqaClient();
 const session = await client.startSession({ client_reference: "demo-001" });
 let decision = await session.next();
 const question = decision.candidates[0];

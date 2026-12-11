@@ -108,3 +108,18 @@ def test_configuration_example_creates_attributes_and_filters_questions(monkeypa
     assert printed[:-1] == [
         f"{element['change_index']} {element['entity']}" for element in CHANGES_APPLIED["created"]
     ]
+
+
+def test_errors_example_catches_a_call_refused_before_sending(capsys):
+    recorder = Recorder(json_response(201, SESSION_NEUVE), json_response(200, DECISION_NORMALE))
+    with sync_client(recorder) as client:
+        session = client.start_session()
+        session.next()
+
+        exec(guide_example("except ValueError as error:"), {"session": session, "reply": "  "})
+
+    assert len(recorder.requests) == 2
+    assert capsys.readouterr().out == (
+        "not sent: An open question requires user_text"
+        " unless outcome is asked_no_answer or refused\n"
+    )

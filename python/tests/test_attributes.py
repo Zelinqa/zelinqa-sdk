@@ -78,13 +78,13 @@ def test_create_session_omits_attributes_by_default() -> None:
 @pytest.mark.parametrize(
     "attributes",
     [
-        {f"attribute_{index}": "Web" for index in range(11)},
         {"": "Web"},
         {"customer_type": ""},
         {"customer_type": []},
         {"customer_type": 3},
+        {},
     ],
-    ids=["too-many", "empty-key", "empty-value", "empty-list", "not-a-label"],
+    ids=["empty-key", "empty-value", "empty-list", "not-a-label", "empty-object"],
 )
 def test_create_session_rejects_invalid_attributes_before_sending(attributes: Any) -> None:
     recorder = Recorder(json_response(201, SESSION_NEUVE))
@@ -92,6 +92,14 @@ def test_create_session_rejects_invalid_attributes_before_sending(attributes: An
         with pytest.raises(ValueError, match="attributes"):
             client.create_session(attributes=attributes)
     assert recorder.requests == []
+
+
+def test_create_session_leaves_the_number_of_attributes_to_the_api() -> None:
+    attributes = {f"attribute_{index}": "Web" for index in range(11)}
+    recorder = Recorder(json_response(201, SESSION_NEUVE))
+    with sync_client(recorder) as client:
+        client.create_session(attributes=attributes)
+    assert recorder.body() == {"attributes": attributes}
 
 
 def test_create_session_raises_the_unknown_attribute_error() -> None:
@@ -255,6 +263,79 @@ def test_request_models_carry_the_attributes() -> None:
     assert ClientUpdates(attributes={"customer_type": ["Professionnel"]}).attributes == {
         "customer_type": ["Professionnel"]
     }
+
+
+# ---------------------------------------------------------- empty attributes
+
+#: The error names the field and says that one attribute at least is required.
+EMPTY_ATTRIBUTES_ERROR = r"attributes\n\s+Dictionary should have at least 1 item"
+
+
+def test_request_models_refuse_an_empty_attributes_object() -> None:
+    with pytest.raises(ValueError, match=EMPTY_ATTRIBUTES_ERROR):
+        SessionCreateRequest(attributes={})
+    with pytest.raises(ValueError, match=EMPTY_ATTRIBUTES_ERROR):
+        ClientUpdates(attributes={})
+
+
+SYNC_EMPTY_ATTRIBUTE_CALLS: dict[str, Any] = {
+    "create_session": lambda client, session: client.create_session(attributes={}),
+    "start_session": lambda client, session: client.start_session(attributes={}),
+    "client.next": lambda client, session: client.next(
+        "ses_01J8Z", state_version=0, client_updates={"attributes": {}}
+    ),
+    "client.apply_events": lambda client, session: client.apply_events(
+        "ses_01J8Z", state_version=0, client_updates={"attributes": {}}
+    ),
+    "session.set_attributes": lambda client, session: session.set_attributes({}),
+    "session.next": lambda client, session: session.next(client_updates={"attributes": {}}),
+    "session.apply_events": lambda client, session: session.apply_events(
+        client_updates={"attributes": {}}
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "call", SYNC_EMPTY_ATTRIBUTE_CALLS.values(), ids=SYNC_EMPTY_ATTRIBUTE_CALLS.keys()
+)
+def test_sync_calls_refuse_an_empty_attributes_object_before_sending(call: Any) -> None:
+    recorder = Recorder(json_response(201, SESSION_NEUVE))
+    with sync_client(recorder) as client:
+        session = client.start_session()
+        with pytest.raises(ValueError, match=EMPTY_ATTRIBUTES_ERROR):
+            call(client, session)
+    assert len(recorder.requests) == 1
+    assert session.state_version == 0
+
+
+ASYNC_EMPTY_ATTRIBUTE_CALLS: dict[str, Any] = {
+    "create_session": lambda client, session: client.create_session(attributes={}),
+    "start_session": lambda client, session: client.start_session(attributes={}),
+    "client.next": lambda client, session: client.next(
+        "ses_01J8Z", state_version=0, client_updates={"attributes": {}}
+    ),
+    "client.apply_events": lambda client, session: client.apply_events(
+        "ses_01J8Z", state_version=0, client_updates={"attributes": {}}
+    ),
+    "session.set_attributes": lambda client, session: session.set_attributes({}),
+    "session.next": lambda client, session: session.next(client_updates={"attributes": {}}),
+    "session.apply_events": lambda client, session: session.apply_events(
+        client_updates={"attributes": {}}
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "call", ASYNC_EMPTY_ATTRIBUTE_CALLS.values(), ids=ASYNC_EMPTY_ATTRIBUTE_CALLS.keys()
+)
+async def test_async_calls_refuse_an_empty_attributes_object_before_sending(call: Any) -> None:
+    recorder = Recorder(json_response(201, SESSION_NEUVE))
+    async with async_client(recorder) as client:
+        session = await client.start_session()
+        with pytest.raises(ValueError, match=EMPTY_ATTRIBUTES_ERROR):
+            await call(client, session)
+    assert len(recorder.requests) == 1
+    assert session.state_version == 0
 
 
 # --------------------------------------------------------- question filters

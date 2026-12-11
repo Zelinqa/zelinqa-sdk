@@ -52,6 +52,7 @@ __all__ = [
     "ZelinqaUnknownCompilationError",
     "ZelinqaUnknownConfigurationError",
     "ZelinqaUnknownSessionError",
+    "ZelinqaUsageError",
     "ZelinqaValidationError",
     "api_error_from_response",
     "parse_retry_after",
@@ -60,6 +61,17 @@ __all__ = [
 
 class ZelinqaError(Exception):
     """Base class of every SDK error."""
+
+
+class ZelinqaUsageError(ZelinqaError, ValueError):
+    """The SDK refused a call before sending anything.
+
+    Raised by the SDK's own checks: an answer without ``user_text`` where one
+    is required, a ``poll_interval`` that is not greater than zero, an empty API
+    key or identifier. It is also a ``ValueError``, so ``except ValueError``
+    keeps catching it. A request model that refuses a body raises
+    ``pydantic.ValidationError`` instead, also a ``ValueError``.
+    """
 
 
 class ZelinqaConnectionError(ZelinqaError):
@@ -283,6 +295,9 @@ GATEWAY_FORBIDDEN_MESSAGE = (
     "not carry the scope required for this route."
 )
 
+#: Response headers that carry the request id, in order of preference.
+_REQUEST_ID_HEADERS = ("x-request-id", "X-Request-Id", "apigw-requestid", "Apigw-Requestid")
+
 _STATUS_ERRORS: dict[int, type[ZelinqaAPIError]] = {
     401: ZelinqaAuthenticationError,
     403: ZelinqaAuthenticationError,
@@ -364,8 +379,7 @@ def api_error_from_response(
     raw_request_id = envelope.get("request_id")
     request_id = str(raw_request_id) if isinstance(raw_request_id, str) and raw_request_id else None
     if request_id is None and headers is not None:
-        header_request_id = headers.get("x-request-id") or headers.get("X-Request-Id")
-        request_id = header_request_id or None
+        request_id = _header_request_id(headers)
 
     if status_code == 403 and code is None:
         # No V1 envelope: the refusal came from the authorizer, which does not
@@ -423,6 +437,20 @@ def parse_retry_after(value: str | None) -> float | None:
     if not isfinite(seconds):
         return None
     return min(max(seconds, 0.0), MAX_RETRY_AFTER_SECONDS)
+
+
+def _header_request_id(headers: Mapping[str, str]) -> str | None:
+    """Request id of a response without a V1 envelope.
+
+    The service sets ``X-Request-Id``. The ``401`` and ``403`` the gateway
+    answers itself carry only ``apigw-requestid``, read as a last resort.
+    """
+
+    for name in _REQUEST_ID_HEADERS:
+        value = headers.get(name)
+        if value:
+            return value
+    return None
 
 
 def _message_of(envelope: Mapping[str, Any], status_code: int) -> str:

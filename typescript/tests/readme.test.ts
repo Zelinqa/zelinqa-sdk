@@ -11,13 +11,22 @@ const readmes = [
   new URL("../README.md", import.meta.url),
 ];
 
-function example(url: URL): string {
+/** The README's TypeScript examples: a five-line quickstart, then a console loop. */
+function examples(url: URL): readonly [string, string] {
   const source = readFileSync(url, "utf8");
-  const blocks = [...source.matchAll(/```ts\n([\s\S]*?)\n```/g)];
-  expect(blocks).toHaveLength(1);
-  const code = at(blocks, 0)[1];
-  if (!code) throw new Error("Missing README example");
-  return code;
+  const blocks = [...source.matchAll(/```ts\n([\s\S]*?)\n```/g)].map((match) => match[1]);
+  expect(blocks).toHaveLength(2);
+  const [quickstart, loop] = blocks;
+  if (!quickstart || !loop) throw new Error("Missing README example");
+  return [quickstart, loop];
+}
+
+function example(url: URL): string {
+  return examples(url)[1];
+}
+
+function fiveLines(url: URL): string {
+  return examples(url)[0];
 }
 
 function decision(type: "open" | "single_choice"): NextResponse {
@@ -35,6 +44,7 @@ function decision(type: "open" | "single_choice"): NextResponse {
 }
 
 async function runExample(url: URL, reply: string, next: NextResponse) {
+  vi.stubEnv("ZELINQA_API_KEY", "readme-test-key");
   const recorder = recordFetch([
     () => jsonResponse(sharedExample("SessionNeuve"), { status: 201 }),
     () => jsonResponse(next),
@@ -54,21 +64,78 @@ async function runExample(url: URL, reply: string, next: NextResponse) {
     stdin: {},
     stdout: {},
     console: { log },
-    process: { env: { ZELINQA_API_KEY: "readme-test-key" } },
   });
   await result;
   return { recorder, input, createInterface, log };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 it("keeps the npm and TypeScript quickstarts identical", () => {
   expect(readFileSync(at(readmes, 0), "utf8")).toBe(readFileSync(at(readmes, 1), "utf8"));
 });
 
+describe.each(readmes)("README five-line quickstart: %s", (url) => {
+  it("is five lines after its import", () => {
+    const lines = fiveLines(url)
+      .split("\n")
+      .filter((line) => line.trim() !== "");
+    expect(lines[0]).toBe('import { ZelinqaClient } from "@zelinqa/sdk";');
+    expect(lines.slice(1)).toHaveLength(5);
+  });
+
+  it("typechecks the documented code with the SDK's public exports", () => {
+    expect(typecheckSnippet(fiveLines(url), "readme-quickstart.ts")).toEqual([]);
+  });
+
+  it("reads the key from the environment and answers the first question", async () => {
+    vi.stubEnv("ZELINQA_API_KEY", "readme-env-key");
+    const next = sharedExample("DecisionNormale") as unknown as NextResponse;
+    const recorder = recordFetch([
+      () => jsonResponse(sharedExample("SessionNeuve"), { status: 201 }),
+      () => jsonResponse(next),
+      () => jsonResponse(sharedExample("ArretSansQuestion")),
+    ]);
+    vi.stubGlobal("fetch", recorder.fetch);
+    const log = vi.fn();
+    const executable = fiveLines(url).replace(/^import .+;\n/gm, "");
+
+    await runInNewContext(`(async () => { ${executable}\n})()`, {
+      ZelinqaClient,
+      console: { log },
+    });
+
+    expect(recorder.requests.map((request) => request.path)).toEqual([
+      "/v1/sessions",
+      "/v1/sessions/ses_01J8Z/next",
+      "/v1/sessions/ses_01J8Z/next",
+    ]);
+    expect(at(recorder.requests, 0).headers.Authorization).toBe("Bearer readme-env-key");
+    const question = at(next.candidates, 0);
+    expect(log).toHaveBeenCalledExactlyOnceWith(question.text);
+    expect(parseBody(at(recorder.requests, 2))).toMatchObject({
+      previous_turn: { decision_id: next.decision_id, question_id: question.question_id },
+    });
+  });
+});
+
 describe.each(readmes)("README example: %s", (url) => {
   it("typechecks the documented code with the SDK's public exports", () => {
     expect(typecheckSnippet(example(url), "readme-example.ts")).toEqual([]);
+  });
+
+  it("reads the key from the environment, like the quickstart", async () => {
+    expect(example(url)).toContain("const client = new ZelinqaClient();");
+    expect(example(url)).not.toContain("apiKey");
+    const { recorder } = await runExample(
+      url,
+      "unused",
+      sharedExample("ArretSansQuestion") as unknown as NextResponse,
+    );
+    expect(at(recorder.requests, 0).headers.Authorization).toBe("Bearer readme-test-key");
   });
 
   it("submits real text with the pending identifiers and current state version", async () => {

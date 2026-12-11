@@ -29,12 +29,24 @@ from .errors import (
     MAX_RETRY_AFTER_SECONDS,
     ZelinqaAPIError,
     ZelinqaConnectionError,
+    ZelinqaUsageError,
     api_error_from_response,
     parse_retry_after,
 )
 
 DEFAULT_BASE_URL = "https://api.zelinqa.ai"
 DEFAULT_TIMEOUT_SECONDS = 30.0
+#: Longest wait to open a connection, unless ``timeout`` is shorter. An
+#: unreachable host then fails fast instead of holding each attempt for the
+#: whole ``timeout``.
+CONNECT_TIMEOUT_SECONDS = 5.0
+#: How long an idle pooled connection is kept for the next request. httpx keeps
+#: one for 5 s by default, so a client that calls the API every few seconds
+#: would open a new connection, with a new TLS handshake, for most requests.
+KEEPALIVE_EXPIRY_SECONDS = 50.0
+#: httpx's default pool sizes, kept as they are.
+MAX_CONNECTIONS = 100
+MAX_KEEPALIVE_CONNECTIONS = 20
 DEFAULT_MAX_RETRIES = 2
 BASE_URL_ENV = "ZELINQA_BASE_URL"
 API_KEY_ENV = "ZELINQA_API_KEY"
@@ -58,14 +70,14 @@ def resolve_api_key(api_key: str | None, *, env_names: tuple[str, ...]) -> str:
 
     if api_key is not None:
         if not api_key.strip():
-            raise ValueError("api_key must not be empty")
+            raise ZelinqaUsageError("api_key must not be empty")
         return api_key
     for name in env_names:
         value = os.environ.get(name)
         if value and value.strip():
             return value
     joined = " or ".join(env_names)
-    raise ValueError(f"an API key is required: pass api_key= or set {joined}")
+    raise ZelinqaUsageError(f"an API key is required: pass api_key= or set {joined}")
 
 
 def resolve_base_url(base_url: str | None) -> str:
@@ -74,23 +86,39 @@ def resolve_base_url(base_url: str | None) -> str:
     candidate = base_url or os.environ.get(BASE_URL_ENV) or DEFAULT_BASE_URL
     parsed = urlsplit(candidate)
     if parsed.scheme not in ("https", "http") or not parsed.netloc:
-        raise ValueError("base_url must be an absolute HTTP(S) URL")
+        raise ZelinqaUsageError("base_url must be an absolute HTTP(S) URL")
     if parsed.username or parsed.password:
-        raise ValueError("base_url must not contain credentials")
+        raise ZelinqaUsageError("base_url must not contain credentials")
     if parsed.query or parsed.fragment:
-        raise ValueError("base_url must not contain a query string or fragment")
+        raise ZelinqaUsageError("base_url must not contain a query string or fragment")
     return candidate.rstrip("/")
 
 
 def validate_timeout(timeout: float) -> float:
     if timeout <= 0:
-        raise ValueError("timeout must be greater than zero")
+        raise ZelinqaUsageError("timeout must be greater than zero")
     return timeout
+
+
+def http_timeout(timeout: float) -> httpx.Timeout:
+    """``timeout`` for each read, write and pool wait; at most 5 s to connect."""
+
+    return httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT_SECONDS))
+
+
+def http_limits() -> httpx.Limits:
+    """httpx's default pool, with idle connections kept for 50 s instead of 5 s."""
+
+    return httpx.Limits(
+        max_connections=MAX_CONNECTIONS,
+        max_keepalive_connections=MAX_KEEPALIVE_CONNECTIONS,
+        keepalive_expiry=KEEPALIVE_EXPIRY_SECONDS,
+    )
 
 
 def validate_max_retries(max_retries: int) -> int:
     if max_retries < 0:
-        raise ValueError("max_retries must be zero or greater")
+        raise ZelinqaUsageError("max_retries must be zero or greater")
     return max_retries
 
 
@@ -120,9 +148,9 @@ def resolve_idempotency_key(idempotency_key: str | None) -> str:
     if idempotency_key is None:
         return new_idempotency_key()
     if not idempotency_key.strip():
-        raise ValueError("idempotency_key must not be empty")
+        raise ZelinqaUsageError("idempotency_key must not be empty")
     if not 8 <= len(idempotency_key) <= 128:
-        raise ValueError("idempotency_key must be between 8 and 128 characters")
+        raise ZelinqaUsageError("idempotency_key must be between 8 and 128 characters")
     return idempotency_key
 
 
@@ -130,7 +158,7 @@ def path_segment(value: str) -> str:
     """Escape one path segment so an identifier can never traverse the path."""
 
     if not value or not value.strip():
-        raise ValueError("path identifiers must not be empty")
+        raise ZelinqaUsageError("path identifiers must not be empty")
     return quote(value, safe="")
 
 
@@ -268,6 +296,26 @@ def _details_retry_after(payload: Any) -> float | None:
     return float(min(max(value, 0.0), MAX_RETRY_AFTER_SECONDS))
 
 
+#: How httpcore reports a server that closed the connection before answering.
+_CLOSED_BEFORE_RESPONSE = "Server disconnected without sending a response"
+
+
+def closed_before_response(error: Exception, request: Request) -> bool:
+    """True when ``request`` may be sent again at once on a new connection.
+
+    The server closed the connection before sending any response, as when it
+    closes a pooled connection the client was about to reuse. Sending again is
+    safe: a ``GET`` only reads, and a mutation carries the same
+    ``Idempotency-Key`` on every attempt.
+    """
+
+    return (
+        isinstance(error, httpx.RemoteProtocolError)
+        and _CLOSED_BEFORE_RESPONSE in str(error)
+        and (request.method == "GET" or request.idempotency_key is not None)
+    )
+
+
 def error_for(attempt: Attempt) -> ZelinqaAPIError:
     """Build the typed error of a failed attempt."""
 
@@ -326,7 +374,8 @@ class SyncExecutor(_Executor):
         self._http = httpx.Client(
             base_url=base_url,
             headers=client_headers(api_key),
-            timeout=timeout,
+            timeout=http_timeout(timeout),
+            limits=http_limits(),
             transport=transport,
         )
 
@@ -336,7 +385,9 @@ class SyncExecutor(_Executor):
     def send(self, request: Request) -> Attempt:
         attempt: Attempt | None = None
         last_error: Exception | None = None
-        for attempt_index in range(self._max_retries + 1):
+        attempt_index = 0
+        reconnected = False
+        while True:
             attempt = None
             try:
                 response = self._http.request(
@@ -348,12 +399,17 @@ class SyncExecutor(_Executor):
                 )
             except httpx.TransportError as exc:
                 last_error = exc
+                if not reconnected and closed_before_response(exc, request):
+                    # Once per call, at once, outside max_retries.
+                    reconnected = True
+                    continue
             else:
                 attempt = read_attempt(response)
             delay = self._next_delay(attempt, attempt_index)
             if delay is None:
                 break
             time.sleep(delay)
+            attempt_index += 1
         if attempt is None:
             raise ZelinqaConnectionError("unable to reach the Zelinqa API") from last_error
         if not attempt.is_success:
@@ -377,7 +433,8 @@ class AsyncExecutor(_Executor):
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers=client_headers(api_key),
-            timeout=timeout,
+            timeout=http_timeout(timeout),
+            limits=http_limits(),
             transport=transport,
         )
 
@@ -387,7 +444,9 @@ class AsyncExecutor(_Executor):
     async def send(self, request: Request) -> Attempt:
         attempt: Attempt | None = None
         last_error: Exception | None = None
-        for attempt_index in range(self._max_retries + 1):
+        attempt_index = 0
+        reconnected = False
+        while True:
             attempt = None
             try:
                 response = await self._http.request(
@@ -399,12 +458,17 @@ class AsyncExecutor(_Executor):
                 )
             except httpx.TransportError as exc:
                 last_error = exc
+                if not reconnected and closed_before_response(exc, request):
+                    # Once per call, at once, outside max_retries.
+                    reconnected = True
+                    continue
             else:
                 attempt = read_attempt(response)
             delay = self._next_delay(attempt, attempt_index)
             if delay is None:
                 break
             await asyncio.sleep(delay)
+            attempt_index += 1
         if attempt is None:
             raise ZelinqaConnectionError("unable to reach the Zelinqa API") from last_error
         if not attempt.is_success:

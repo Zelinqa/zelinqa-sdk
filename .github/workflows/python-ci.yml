@@ -55,3 +55,49 @@ jobs:
 
       - name: Validate package metadata and README rendering
         run: uv run twine check dist/*
+
+  dependency-range:
+    # Kept apart from `test`, whose name is a required check. The two legs run
+    # the suite at both ends of the supported range: the lower bounds of
+    # pyproject.toml on the oldest Python, the newest releases on a recent one.
+    name: dependency range (Python ${{ matrix.python-version }}, ${{ matrix.dependencies }} httpx and pydantic)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python-version: '3.11'
+            dependencies: lowest
+            resolution: lowest-direct
+          - python-version: '3.13'
+            dependencies: latest
+            resolution: highest
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the test tools from the lock file
+        run: uv sync --group dev --locked
+
+      - name: Install the ${{ matrix.dependencies }} httpx and pydantic the SDK allows
+        # lowest-direct resolves the SDK's own dependencies to their lower
+        # bounds; highest resolves them to the newest releases they allow.
+        run: uv pip install --resolution ${{ matrix.resolution }} --upgrade -e .
+
+      - name: Show the tested versions
+        run: >-
+          uv run --no-sync python -c "import sys, httpx, pydantic;
+          print('Python', sys.version.split()[0], 'httpx', httpx.__version__, 'pydantic', pydantic.VERSION)"
+
+      - name: Test
+        # --no-sync keeps the versions installed above instead of the lock file's.
+        run: uv run --no-sync pytest

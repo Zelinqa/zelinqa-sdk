@@ -340,15 +340,12 @@ def test_apply_events_sends_known_attributes() -> None:
     }
 
 
-def test_apply_events_rejects_more_than_ten_attributes() -> None:
+def test_apply_events_leaves_the_number_of_attributes_to_the_api() -> None:
     recorder = Recorder(json_response(200, SESSION_NEUVE))
     attributes = {f"attribute_{index}": "Web" for index in range(11)}
     with sync_client(recorder) as client:
-        with pytest.raises(ValueError, match="attributes"):
-            client.apply_events(
-                "ses_01J8Z", state_version=2, client_updates={"attributes": attributes}
-            )
-    assert recorder.requests == []
+        client.apply_events("ses_01J8Z", state_version=2, client_updates={"attributes": attributes})
+    assert recorder.body() == {"state_version": 2, "client_updates": {"attributes": attributes}}
 
 
 def test_apply_events_requires_a_payload() -> None:
@@ -406,12 +403,14 @@ def test_get_session_parses_a_pending_decision() -> None:
     assert state.targets["annual_budget"].value == 2500
 
 
-def test_response_parsing_ignores_unknown_fields() -> None:
+def test_response_parsing_keeps_unknown_fields() -> None:
     payload = copy.deepcopy(SESSION_NEUVE)
     payload["a_field_from_a_future_version"] = {"anything": True}
     recorder = Recorder(json_response(200, payload))
     with sync_client(recorder) as client:
-        assert client.get_session("ses_01J8Z").session_id == "ses_01J8Z"
+        state = client.get_session("ses_01J8Z")
+    assert state.session_id == "ses_01J8Z"
+    assert state.model_extra == {"a_field_from_a_future_version": {"anything": True}}
 
 
 def test_server_enumerations_accept_values_from_a_later_release() -> None:

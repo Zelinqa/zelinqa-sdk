@@ -35,10 +35,18 @@ function sessionPath(sessionId: string, suffix = ""): string {
   return `/v1/sessions/${encodePathSegment(sessionId, "sessionId")}${suffix}`;
 }
 
+/** An empty `attributes` object names no attribute: refused before any request. */
+function assertAttributes(attributes: VisitorAttributes | null | undefined): void {
+  if (attributes !== undefined && attributes !== null && Object.keys(attributes).length === 0) {
+    throw new TypeError("attributes must name at least one attribute");
+  }
+}
+
 export class ZelinqaClient {
   readonly #http: HttpTransport;
 
-  public constructor(options: ZelinqaClientOptions) {
+  /** `apiKey` defaults to the `ZELINQA_API_KEY` environment variable. */
+  public constructor(options: ZelinqaClientOptions = {}) {
     this.#http = new HttpTransport(options);
   }
 
@@ -63,6 +71,7 @@ export class ZelinqaClient {
     body: SessionCreateRequest = {},
     options?: RequestOptions,
   ): Promise<SessionState> {
+    assertAttributes(body.attributes);
     return await this.#http.requestJson<SessionState>({
       method: "POST",
       path: "/v1/sessions",
@@ -81,6 +90,7 @@ export class ZelinqaClient {
     body: NextRequest,
     options?: RequestOptions,
   ): Promise<NextResponse> {
+    assertAttributes(body.client_updates?.attributes);
     return await this.#http.requestJson<NextResponse>({
       method: "POST",
       path: sessionPath(sessionId, "/next"),
@@ -98,6 +108,7 @@ export class ZelinqaClient {
     body: SessionEventsRequest,
     options?: RequestOptions,
   ): Promise<SessionState> {
+    assertAttributes(body.client_updates?.attributes);
     return await this.#http.requestJson<SessionState>({
       method: "POST",
       path: sessionPath(sessionId, "/events"),

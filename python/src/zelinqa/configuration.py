@@ -35,7 +35,7 @@ from ._http import (
     validate_max_retries,
     validate_timeout,
 )
-from .errors import ZelinqaCompilationTimeoutError
+from .errors import ZelinqaCompilationTimeoutError, ZelinqaUsageError
 from .models import (
     CompilationStatus,
     ConfigurationAuditPage,
@@ -147,10 +147,10 @@ def _timeout_error(compilation_id: str, timeout: float) -> ZelinqaCompilationTim
 
 
 def _validate_polling(poll_interval: float, timeout: float) -> None:
-    if poll_interval < 0:
-        raise ValueError("poll_interval must be zero or greater")
+    if not poll_interval > 0:
+        raise ZelinqaUsageError("poll_interval must be greater than zero")
     if timeout <= 0:
-        raise ValueError("timeout must be greater than zero")
+        raise ZelinqaUsageError("timeout must be greater than zero")
 
 
 class ZelinqaConfigurationClient:

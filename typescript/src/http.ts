@@ -9,13 +9,22 @@
  * The API key is written to exactly one place, the `Authorization` header. It is
  * never logged, never copied into an error and never returned by any accessor.
  */
-import { apiErrorFromResponse, ZelinqaAPIError, ZelinqaConnectionError } from "./errors.js";
+import {
+  apiErrorFromResponse,
+  requestIdFromHeaders,
+  ZelinqaAPIError,
+  ZelinqaConnectionError,
+} from "./errors.js";
 import type { Fetch, RequestOptions, ZelinqaClientOptions } from "./types.js";
 import { VERSION } from "./version.js";
 
 export const DEFAULT_BASE_URL = "https://api.zelinqa.ai";
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_RETRIES = 2;
+/** Environment variable read when `apiKey` is omitted. */
+export const API_KEY_ENV = "ZELINQA_API_KEY";
+/** Read before `ZELINQA_API_KEY` by the configuration client, as in Python. */
+export const CONFIGURATION_API_KEY_ENV = "ZELINQA_CONFIGURATION_API_KEY";
 export const USER_AGENT = `zelinqa-typescript/${VERSION}`;
 
 const RETRIABLE_STATUS_CODES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
@@ -53,6 +62,44 @@ export function backoffMs(attempt: number, retryAfterSeconds?: number | undefine
   }
   const base = Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_CAP_MS);
   return Math.min(base + Math.random() * base * BACKOFF_JITTER_RATIO, BACKOFF_CAP_MS);
+}
+
+/**
+ * A non-blank environment variable, or `undefined`. Never throws: a runtime
+ * without `process`, or one that refuses access to the environment, reads as
+ * unset.
+ */
+function readEnv(name: string): string | undefined {
+  try {
+    const runtime = globalThis as { process?: { env?: Record<string, string | undefined> } };
+    const value = runtime.process?.env?.[name];
+    return typeof value === "string" && value.trim() !== "" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Thrown when a client is built in a browser without `dangerouslyAllowBrowser`. */
+const BROWSER_REFUSED_MESSAGE =
+  "The Zelinqa SDK refuses to run in a browser: every visitor could read your API key " +
+  "in the page. Call Zelinqa from your backend instead, or pass " +
+  "dangerouslyAllowBrowser: true if you accept that the key is exposed.";
+
+/** True where both `window` and `document` exist, as in a browser page. */
+function runsInBrowser(): boolean {
+  const runtime = globalThis as { window?: unknown; document?: unknown };
+  return typeof runtime.window !== "undefined" && typeof runtime.document !== "undefined";
+}
+
+/** The first of `names` set to a non-blank value, or `undefined`. */
+function readFirstEnv(names: readonly string[]): string | undefined {
+  for (const name of names) {
+    const value = readEnv(name);
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 function validateBaseUrl(rawBaseUrl: string): string {
@@ -115,18 +162,84 @@ function buildQueryString(query: QueryParams | undefined): string {
   return serialized === "" ? "" : `?${serialized}`;
 }
 
-async function readPayload(response: Response): Promise<unknown> {
-  let text: string;
+/**
+ * The body of a response, read within its attempt. `error` is set when reading
+ * failed for a reason other than the timeout or an abort, which end the attempt.
+ */
+type ResponseBody = { readonly text: string } | { readonly error: unknown };
+
+interface Received {
+  readonly response: Response;
+  readonly body: ResponseBody;
+}
+
+/** `response.text()`, rejected with the signal's reason as soon as it aborts. */
+function textUntilAborted(response: Response, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = (): void => {
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    response
+      .text()
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/**
+ * Reads the whole body while `signal` can still interrupt it, so the
+ * per-attempt timeout and the caller's abort cover the body as well as the
+ * headers. Cancelling the reader also ends a body that ignores the signal, as
+ * one from an injected `fetch` may. A response without a web stream body, as
+ * some fetch polyfills return, is read through `text()`.
+ */
+async function readBody(response: Response, signal: AbortSignal): Promise<string> {
+  const stream = response.body as ReadableStream<Uint8Array> | null | undefined;
+  if (stream === null) {
+    return "";
+  }
+  if (typeof stream?.getReader !== "function") {
+    return await textUntilAborted(response, signal);
+  }
+  const reader = stream.getReader();
+  const cancel = (): void => {
+    reader.cancel(signal.reason).catch(() => undefined);
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  if (signal.aborted) {
+    cancel();
+  }
   try {
-    text = await response.text();
-  } catch {
+    const decoder = new TextDecoder();
+    let text = "";
+    for (;;) {
+      const chunk = await reader.read();
+      if (signal.aborted) {
+        throw signal.reason;
+      }
+      if (chunk.done) {
+        return text + decoder.decode();
+      }
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+  } catch (error) {
+    throw signal.aborted ? signal.reason : error;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+function parsePayload(body: ResponseBody): unknown {
+  if (!("text" in body) || body.text.trim() === "") {
     return undefined;
   }
-  if (text.trim() === "") {
-    return undefined;
-  }
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(body.text) as unknown;
   } catch {
     return undefined;
   }
@@ -158,8 +271,23 @@ export class HttpTransport {
   readonly #maxRetries: number;
   readonly #fetch: Fetch;
 
-  public constructor(options: ZelinqaClientOptions) {
-    if (typeof options?.apiKey !== "string" || options.apiKey.trim() === "") {
+  /**
+   * `apiKeyEnv` lists the environment variables read, in order, when
+   * `options.apiKey` is omitted; a blank one counts as unset.
+   */
+  public constructor(
+    options: ZelinqaClientOptions = {},
+    apiKeyEnv: readonly string[] = [API_KEY_ENV],
+  ) {
+    // Checked first: in a browser, the key itself is the problem.
+    if (options.dangerouslyAllowBrowser !== true && runsInBrowser()) {
+      throw new Error(BROWSER_REFUSED_MESSAGE);
+    }
+    const apiKey = options.apiKey ?? readFirstEnv(apiKeyEnv);
+    if (apiKey === undefined) {
+      throw new TypeError(`An API key is required: pass apiKey or set ${apiKeyEnv.join(" or ")}`);
+    }
+    if (typeof apiKey !== "string" || apiKey.trim() === "") {
       throw new TypeError("apiKey must not be empty");
     }
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -175,7 +303,7 @@ export class HttpTransport {
       throw new TypeError("A Fetch API implementation is required");
     }
 
-    this.#apiKey = options.apiKey;
+    this.#apiKey = apiKey;
     this.#baseUrl = validateBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.#timeoutMs = timeoutMs;
     this.#maxRetries = maxRetries;
@@ -192,23 +320,26 @@ export class HttpTransport {
   }
 
   public async requestJson<T>(request: HttpRequest): Promise<T> {
-    const response = await this.#send(request);
-    const payload = await readPayload(response);
+    const { response, body } = await this.#send(request);
+    const payload = parsePayload(body);
     if (payload === undefined || typeof payload !== "object" || payload === null) {
       throw new ZelinqaAPIError("Zelinqa API returned a non-JSON response", {
         statusCode: response.status,
-        requestId: response.headers.get("X-Request-Id") ?? undefined,
+        requestId: requestIdFromHeaders(response.headers),
       });
     }
     return payload as T;
   }
 
   public async requestText(request: HttpRequest): Promise<string> {
-    const response = await this.#send(request);
-    return await response.text();
+    const { body } = await this.#send(request);
+    if (!("text" in body)) {
+      throw body.error;
+    }
+    return body.text;
   }
 
-  async #send(request: HttpRequest): Promise<Response> {
+  async #send(request: HttpRequest): Promise<Received> {
     const url = `${this.#baseUrl}${request.path}${buildQueryString(request.query)}`;
     const callerSignal = request.options?.signal;
     const headers: Record<string, string> = {
@@ -227,9 +358,9 @@ export class HttpTransport {
     const body = request.body === undefined ? undefined : JSON.stringify(request.body);
 
     for (let attempt = 0; ; attempt += 1) {
-      let response: Response;
+      let received: Received;
       try {
-        response = await this.#attempt(url, request.method, headers, body, callerSignal);
+        received = await this.#attempt(url, request.method, headers, body, callerSignal);
       } catch (error) {
         if (callerSignal?.aborted === true) {
           throw error;
@@ -241,11 +372,12 @@ export class HttpTransport {
         continue;
       }
 
+      const { response } = received;
       if (response.ok) {
-        return response;
+        return received;
       }
 
-      const payload = await readPayload(response);
+      const payload = parsePayload(received.body);
       const apiError = apiErrorFromResponse(response.status, payload, response.headers);
       if (!RETRIABLE_STATUS_CODES.has(response.status) || attempt >= this.#maxRetries) {
         throw apiError;
@@ -260,7 +392,7 @@ export class HttpTransport {
     headers: Readonly<Record<string, string>>,
     body: string | undefined,
     callerSignal: AbortSignal | undefined,
-  ): Promise<Response> {
+  ): Promise<Received> {
     if (callerSignal?.aborted === true) {
       throw callerSignal.reason;
     }
@@ -270,13 +402,22 @@ export class HttpTransport {
       controller.abort(callerSignal?.reason);
     };
     callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+    // The timer and the abort listener stay in place until the body is read.
     try {
-      return await this.#fetch(url, {
+      const response = await this.#fetch(url, {
         method,
         headers: { ...headers },
         ...(body === undefined ? {} : { body }),
         signal: controller.signal,
       });
+      try {
+        return { response, body: { text: await readBody(response, controller.signal) } };
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw error;
+        }
+        return { response, body: { error } };
+      }
     } finally {
       clearTimeout(timer);
       callerSignal?.removeEventListener("abort", forwardAbort);

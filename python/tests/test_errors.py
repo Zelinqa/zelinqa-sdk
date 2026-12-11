@@ -290,6 +290,30 @@ def test_request_id_falls_back_to_the_header() -> None:
 
 
 @pytest.mark.parametrize(
+    ("status", "body"),
+    [(401, {"message": "Unauthorized"}), (403, {"message": "Forbidden"})],
+)
+def test_gateway_refusal_reads_the_gateway_request_id(status: int, body: Any) -> None:
+    """The gateway answers 401 and 403 itself, with ``apigw-requestid`` only."""
+
+    error = raised(status, body, headers={"apigw-requestid": "Q2F0Y2hNZUlmWW91Q2Fu"})
+    assert type(error) is ZelinqaAuthenticationError
+    assert error.request_id == "Q2F0Y2hNZUlmWW91Q2Fu"
+    assert "request_id=Q2F0Y2hNZUlmWW91Q2Fu" in str(error)
+
+
+def test_x_request_id_wins_over_the_gateway_request_id() -> None:
+    headers = {"X-Request-Id": "req_service", "apigw-requestid": "gateway_id"}
+    assert raised(500, text="boom", headers=headers).request_id == "req_service"
+
+
+def test_the_envelope_request_id_wins_over_every_header() -> None:
+    headers = {"X-Request-Id": "req_header", "apigw-requestid": "gateway_id"}
+    error = raised(404, response_example("UnknownSession"), headers=headers)
+    assert error.request_id == response_example("UnknownSession")["request_id"]
+
+
+@pytest.mark.parametrize(
     ("status", "expected"),
     [
         (401, ZelinqaAuthenticationError),

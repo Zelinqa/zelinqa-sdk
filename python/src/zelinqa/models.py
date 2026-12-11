@@ -3,10 +3,14 @@
 One class per named schema of ``openapi/nbq-v1.openapi.yaml``, with the same
 name. Enumerations are exposed as ``Literal`` type aliases.
 
-Request models are strict (``extra="forbid"``) and carry the contract bounds so
-a mistake is caught before the network call. Response models are forward
-compatible (``extra="ignore"``) and deliberately carry no length or range
-bounds: a future server field must never turn a valid response into an error.
+Request models are strict (``extra="forbid"``) about the structure of a body:
+types, required fields, enumerations, fields that exclude each other, and the
+values that cannot be empty. A malformed body is refused before the network
+call. They carry no length, count or numeric limit the API may relax: the API
+judges those, so raising one never waits for a new SDK release. Response models
+are forward compatible (``extra="allow"``) and carry no limit either: a future
+server field must never turn a valid response into an error. Such a field is
+kept in ``model_extra`` and included by ``model_dump()``.
 
 Enumerations that only the server emits are open: their alias is
 ``Literal[<documented values>] | str``, so a value added by a later API release
@@ -21,7 +25,16 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    SerializerFunctionWrapHandler,
+    Tag,
+    WrapSerializer,
+    model_validator,
+)
 
 # --------------------------------------------------------------------- enums
 #
@@ -129,45 +142,46 @@ DataValue: TypeAlias = bool | int | float | str | list[bool | int | float | str]
 MetadataValue: TypeAlias = str | int | float | bool | None
 
 #: Identifier of an attribute, as sent in a change or in ``attribute_values``.
-_AttributeId: TypeAlias = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,128}$")]
+_AttributeId: TypeAlias = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")]
 
 #: One value of an attribute: a label, unique within its attribute ignoring case.
 #: ``|`` is reserved as the separator of the CSV export.
-AttributeValue: TypeAlias = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^[^|]+$")]
+AttributeValue: TypeAlias = Annotated[str, Field(min_length=1, pattern=r"^[^|]+$")]
 
 #: Attribute id → values. On a question, the values for which it is asked; on a
 #: dimension, the values it is reserved to. In a change, only the listed
 #: attributes are replaced, and an empty list removes the sorting for that one.
-AttributeValues: TypeAlias = Annotated[
-    dict[_AttributeId, Annotated[list[AttributeValue], Field(max_length=20)]],
-    Field(max_length=10),
-]
+AttributeValues: TypeAlias = dict[_AttributeId, list[AttributeValue]]
 
 #: A choice of an attribute's linked question: its label or its ``maps_to_value``.
-VisitorAttributeChoice: TypeAlias = Annotated[str, Field(min_length=1, max_length=500)]
+VisitorAttributeChoice: TypeAlias = Annotated[str, Field(min_length=1)]
 
 #: Attribute values the calling system already knows, keyed by attribute id or
 #: name. A list is accepted only when the linked question is multiple choice.
+#: At least one attribute: an empty mapping is refused before it is sent.
 VisitorAttributes: TypeAlias = Annotated[
     dict[
-        Annotated[str, Field(min_length=1, max_length=128)],
-        VisitorAttributeChoice
-        | Annotated[list[VisitorAttributeChoice], Field(min_length=1, max_length=50)],
+        Annotated[str, Field(min_length=1)],
+        VisitorAttributeChoice | Annotated[list[VisitorAttributeChoice], Field(min_length=1)],
     ],
-    Field(max_length=10),
+    Field(min_length=1),
 ]
 
 
 class ZelinqaRequestModel(BaseModel):
-    """Base class of every request body model: strict and bounded."""
+    """Base class of every request body model: strict about structure, not limits."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
 
 class ZelinqaResponseModel(BaseModel):
-    """Base class of every response model: forward compatible."""
+    """Base class of every response model: forward compatible.
 
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+    A field added by a later API release is kept: it is readable in
+    ``model_extra`` and included by ``model_dump()``.
+    """
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
 
 
 # ------------------------------------------------------------------ sessions
@@ -176,10 +190,8 @@ class ZelinqaResponseModel(BaseModel):
 class StructuredAnswer(ZelinqaRequestModel):
     """Answer to a choice question, mapped deterministically without any LLM."""
 
-    choice_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
-        min_length=1, max_length=50
-    )
-    free_text: str | None = Field(default=None, min_length=1, max_length=4000)
+    choice_ids: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    free_text: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _unique_choice_ids(self) -> StructuredAnswer:
@@ -192,9 +204,9 @@ class InitialHistoryItem(ZelinqaRequestModel):
     """One message of a conversation started outside Zelinqa."""
 
     role: Role
-    message_id: str | None = Field(default=None, min_length=1, max_length=128)
-    question_id: str | None = Field(default=None, min_length=1, max_length=128)
-    text: str | None = Field(default=None, min_length=1, max_length=8000)
+    message_id: str | None = Field(default=None, min_length=1)
+    question_id: str | None = Field(default=None, min_length=1)
+    text: str | None = Field(default=None, min_length=1)
     structured_answer: StructuredAnswer | None = None
     occurred_at: datetime | None = None
 
@@ -208,22 +220,22 @@ class InitialHistoryItem(ZelinqaRequestModel):
 class SessionCreateRequest(ZelinqaRequestModel):
     """Body of ``POST /v1/sessions``."""
 
-    client_reference: str | None = Field(default=None, min_length=1, max_length=128)
-    max_turns: int | None = Field(default=None, ge=1, le=100)
-    initial_history: list[InitialHistoryItem] | None = Field(default=None, max_length=100)
+    client_reference: str | None = Field(default=None, min_length=1)
+    max_turns: int | None = None
+    initial_history: list[InitialHistoryItem] | None = None
     attributes: VisitorAttributes | None = None
 
 
 class PreviousTurn(ZelinqaRequestModel):
     """Observation of the last exchange. Every identifier is an optional hint."""
 
-    decision_id: str | None = Field(default=None, min_length=1, max_length=128)
-    question_id: str | None = Field(default=None, min_length=1, max_length=128)
+    decision_id: str | None = Field(default=None, min_length=1)
+    question_id: str | None = Field(default=None, min_length=1)
     outcome: QuestionOutcome | None = None
-    assistant_text: str | None = Field(default=None, min_length=1, max_length=8000)
-    user_text: str | None = Field(default=None, min_length=1, max_length=8000)
+    assistant_text: str | None = Field(default=None, min_length=1)
+    user_text: str | None = Field(default=None, min_length=1)
     structured_answer: StructuredAnswer | None = None
-    message_id: str | None = Field(default=None, min_length=1, max_length=128)
+    message_id: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> PreviousTurn:
@@ -236,16 +248,16 @@ class ConversationSummary(ZelinqaRequestModel):
     """Compact summary of what happened since the last Zelinqa call."""
 
     mode: Literal["summary"] = "summary"
-    text: str = Field(min_length=1, max_length=16000)
+    text: str = Field(min_length=1)
 
 
 class ConversationMessage(ZelinqaRequestModel):
     """One message of a context delta."""
 
     role: Role
-    message_id: str | None = Field(default=None, min_length=1, max_length=128)
-    question_id: str | None = Field(default=None, min_length=1, max_length=128)
-    text: str | None = Field(default=None, min_length=1, max_length=8000)
+    message_id: str | None = Field(default=None, min_length=1)
+    question_id: str | None = Field(default=None, min_length=1)
+    text: str | None = Field(default=None, min_length=1)
     structured_answer: StructuredAnswer | None = None
     occurred_at: datetime | None = None
 
@@ -260,7 +272,7 @@ class ConversationMessageDelta(ZelinqaRequestModel):
     """Ordered delta of the messages Zelinqa has not seen yet."""
 
     mode: Literal["messages"] = "messages"
-    messages: list[ConversationMessage] = Field(min_length=1, max_length=100)
+    messages: list[ConversationMessage] = Field(min_length=1)
 
 
 #: Context that appeared since the last Zelinqa call: a summary or a message delta.
@@ -273,7 +285,7 @@ ContextUpdate: TypeAlias = Annotated[
 class SetDataUpdate(ZelinqaRequestModel):
     """Confirm a success information value already known by the caller."""
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1)
     operation: Literal["set"] = "set"
     value: DataValue
 
@@ -281,14 +293,14 @@ class SetDataUpdate(ZelinqaRequestModel):
 class UnsetDataUpdate(ZelinqaRequestModel):
     """Drop the current value of a success information."""
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1)
     operation: Literal["unset"]
 
 
 class NotApplicableDataUpdate(ZelinqaRequestModel):
     """Satisfy a success information without giving it a value."""
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1)
     operation: Literal["not_applicable"]
 
 
@@ -299,7 +311,7 @@ DataClientUpdate: TypeAlias = SetDataUpdate | UnsetDataUpdate | NotApplicableDat
 class SetDimensionOverride(ZelinqaRequestModel):
     """Force a dimension to achieved or prevent an early completion."""
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1)
     operation: Literal["set"] = "set"
     status: ObjectiveOverrideValue
 
@@ -307,14 +319,14 @@ class SetDimensionOverride(ZelinqaRequestModel):
 class ExcludeDimensionOverride(ZelinqaRequestModel):
     """Remove a dimension from selection and from the objective progress."""
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1)
     operation: Literal["exclude"] = "exclude"
 
 
 class ClearDimensionOverride(ZelinqaRequestModel):
     """Drop a previously set dimension override."""
 
-    id: str = Field(min_length=1, max_length=128)
+    id: str = Field(min_length=1)
     operation: Literal["clear"] = "clear"
 
 
@@ -348,8 +360,8 @@ ObjectiveOverrideUpdate: TypeAlias = Annotated[
 class ClientUpdates(ZelinqaRequestModel):
     """Explicit updates from the calling system. They win over inference."""
 
-    data: list[DataClientUpdate] | None = Field(default=None, max_length=100)
-    dimensions: list[DimensionOverrideUpdate] | None = Field(default=None, max_length=100)
+    data: list[DataClientUpdate] | None = None
+    dimensions: list[DimensionOverrideUpdate] | None = None
     objective: ObjectiveOverrideUpdate | None = None
     attributes: VisitorAttributes | None = None
 
@@ -368,24 +380,20 @@ class ClientUpdates(ZelinqaRequestModel):
 class DimensionSelection(ZelinqaRequestModel):
     """Restrict or prefer a set of dimensions for this call only."""
 
-    ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
-        min_length=1, max_length=100
-    )
+    ids: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
     mode: DimensionSelectionMode
 
 
 class SelectionOptions(ZelinqaRequestModel):
     """Selection constraints applied before the ranking, for this call only."""
 
-    candidate_count: int | None = Field(default=None, ge=1, le=10)
+    candidate_count: int | None = None
     dimensions: DimensionSelection | None = None
     allowed_question_types: list[QuestionType] | None = Field(default=None, min_length=1)
-    required_target_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(
-        default=None, min_length=1, max_length=100
+    required_target_ids: list[Annotated[str, Field(min_length=1)]] | None = Field(
+        default=None, min_length=1
     )
-    excluded_question_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(
-        default=None, max_length=500
-    )
+    excluded_question_ids: list[Annotated[str, Field(min_length=1)]] | None = Field(default=None)
 
 
 class NextRequest(ZelinqaRequestModel):
@@ -416,8 +424,8 @@ class FeedbackRequest(ZelinqaRequestModel):
     """Body of ``POST /v1/sessions/{session_id}/feedback``."""
 
     result: FeedbackResult
-    label: str | None = Field(default=None, min_length=1, max_length=128)
-    metadata: dict[str, MetadataValue] | None = Field(default=None, max_length=50)
+    label: str | None = Field(default=None, min_length=1)
+    metadata: dict[str, MetadataValue] | None = None
 
 
 class FeedbackResponse(ZelinqaResponseModel):
@@ -635,8 +643,8 @@ class ConfiguredChoiceInput(ZelinqaRequestModel):
     choice.
     """
 
-    id: str | None = Field(default=None, min_length=1, max_length=128)
-    label: str = Field(min_length=1, max_length=500)
+    id: str | None = Field(default=None, min_length=1)
+    label: str = Field(min_length=1)
     maps_to_value: Any = None
 
 
@@ -644,11 +652,21 @@ def _choice_kind(value: Any) -> str:
     return "read" if isinstance(value, ConfiguredChoice) else "input"
 
 
-#: A choice of a ``question`` change. A mapping is validated as a bounded
+def _documented_choice_fields(
+    choice: ConfiguredChoice, handler: SerializerFunctionWrapHandler
+) -> Any:
+    """Drop the fields a later API release added: change schemas refuse them."""
+
+    dumped = handler(choice)
+    return {key: value for key, value in dumped.items() if key in ConfiguredChoice.model_fields}
+
+
+#: A choice of a ``question`` change. A mapping is validated as a
 #: :class:`ConfiguredChoiceInput`; a :class:`ConfiguredChoice` read from the
-#: configuration is sent back as is.
+#: configuration is sent back as is, with its documented fields only.
 _ChoiceInput: TypeAlias = Annotated[
-    Annotated[ConfiguredChoiceInput, Tag("input")] | Annotated[ConfiguredChoice, Tag("read")],
+    Annotated[ConfiguredChoiceInput, Tag("input")]
+    | Annotated[ConfiguredChoice, Tag("read"), WrapSerializer(_documented_choice_fields)],
     Discriminator(_choice_kind),
 ]
 
@@ -787,12 +805,12 @@ def _require_id_unless_create(operation: str, element_id: str | None, field: str
 class ObjectivePatch(ZelinqaRequestModel):
     """Fields of the objective an ``objective`` change may update."""
 
-    name: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = Field(default=None, max_length=4000)
+    name: str | None = Field(default=None, min_length=1)
+    description: str | None = None
     qualification_level: QualificationLevel | None = None
-    max_turns: int | None = Field(default=None, ge=1, le=100)
-    candidates_per_call: int | None = Field(default=None, ge=1, le=10)
-    order_strength: float | None = Field(default=None, ge=0, le=1)
+    max_turns: int | None = None
+    candidates_per_call: int | None = None
+    order_strength: float | None = None
 
     @model_validator(mode="after")
     def _at_least_one_field(self) -> ObjectivePatch:
@@ -817,8 +835,8 @@ class DimensionPatch(ZelinqaRequestModel):
     on ``update`` and ``delete``, and never changes after creation.
     """
 
-    id: str | None = Field(default=None, min_length=1, max_length=128)
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    id: str | None = Field(default=None, min_length=1)
+    name: str | None = Field(default=None, min_length=1)
     order_position: int | None = Field(default=None, ge=0)
     completion_role: CompletionRole | None = None
     attribute_values: AttributeValues | None = None
@@ -848,10 +866,10 @@ class SuccessInformationPatch(ZelinqaRequestModel):
     on ``update`` and ``delete``, and never changes after creation.
     """
 
-    id: str | None = Field(default=None, min_length=1, max_length=128)
-    label: str | None = Field(default=None, min_length=1, max_length=200)
+    id: str | None = Field(default=None, min_length=1)
+    label: str | None = Field(default=None, min_length=1)
     json_schema: dict[str, Any] | None = Field(default=None, alias="schema")
-    primary_question_id: str | None = Field(default=None, min_length=1, max_length=128)
+    primary_question_id: str | None = Field(default=None, min_length=1)
 
 
 class SuccessInformationChange(ZelinqaRequestModel):
@@ -881,13 +899,13 @@ class QuestionPatch(ZelinqaRequestModel):
     accepted as is.
     """
 
-    id: str | None = Field(default=None, min_length=1, max_length=128)
-    text: str | None = Field(default=None, min_length=1, max_length=4000)
+    id: str | None = Field(default=None, min_length=1)
+    text: str | None = Field(default=None, min_length=1)
     type: QuestionType | None = None
     selection_mode: QuestionSelectionMode | None = None
     source: QuestionSource | None = None
-    choices: Sequence[_ChoiceInput] | None = Field(default=None, max_length=50)
-    dimension_id: str | None = Field(default=None, min_length=1, max_length=128)
+    choices: Sequence[_ChoiceInput] | None = None
+    dimension_id: str | None = Field(default=None, min_length=1)
     active: bool | None = None
     attribute_values: AttributeValues | None = None
 
@@ -919,9 +937,9 @@ class AttributePatch(ZelinqaRequestModel):
     """
 
     id: _AttributeId | None = None
-    name: str | None = Field(default=None, min_length=1, max_length=60)
-    question_id: str | None = Field(default=None, min_length=1, max_length=128)
-    values: list[AttributeValue] | None = Field(default=None, min_length=2, max_length=20)
+    name: str | None = Field(default=None, min_length=1)
+    question_id: str | None = Field(default=None, min_length=1)
+    values: list[AttributeValue] | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _values_without_question(self) -> AttributePatch:
@@ -954,7 +972,7 @@ class ConfigurationChangesRequest(ZelinqaRequestModel):
     """Body of ``POST /v1/configuration/changes``. Applied atomically."""
 
     expected_draft_revision: int | None = Field(default=None, ge=0)
-    changes: list[ConfigurationChange] = Field(min_length=1, max_length=500)
+    changes: list[ConfigurationChange] = Field(min_length=1)
 
 
 class ConfigurationCreatedChoice(ZelinqaResponseModel):

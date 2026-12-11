@@ -17,6 +17,7 @@ from typing import Any, Literal, Union, get_args, get_origin
 
 import pytest
 import yaml
+import zelinqa
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from zelinqa import models
 
@@ -252,3 +253,15 @@ def test_error_envelope_examples_cover_every_error_code() -> None:
     }
     documented = set(SPEC["components"]["schemas"]["ErrorCode"]["enum"])
     assert seen == documented, f"error codes without an example: {sorted(documented - seen)}"
+
+
+#: Base classes of the models: reachable through ``zelinqa.models`` only.
+MODEL_BASE_CLASSES = frozenset({"ZelinqaRequestModel", "ZelinqaResponseModel"})
+
+
+def test_every_public_model_is_exported_from_the_package() -> None:
+    public = set(models.__all__) - MODEL_BASE_CLASSES
+    missing = sorted(public - set(zelinqa.__all__))
+    assert missing == [], f"models missing from zelinqa.__all__: {missing}"
+    for name in public:
+        assert getattr(zelinqa, name) is getattr(models, name), name

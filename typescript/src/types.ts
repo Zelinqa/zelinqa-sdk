@@ -120,8 +120,12 @@ export type ErrorEnvelope = Schemas["ErrorEnvelope"];
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface ZelinqaClientOptions {
-  /** Zelinqa integration key. Required: the TypeScript SDK never reads the environment. */
-  readonly apiKey: string;
+  /**
+   * Zelinqa integration key. When omitted, the `ZELINQA_API_KEY` environment
+   * variable is read where the runtime exposes `process.env`; the
+   * configuration client reads `ZELINQA_CONFIGURATION_API_KEY` first.
+   */
+  readonly apiKey?: string;
   /** Absolute HTTP(S) origin. Defaults to `https://api.zelinqa.ai`. */
   readonly baseUrl?: string;
   /** Per-attempt timeout in milliseconds. Defaults to 30000. */
@@ -130,6 +134,13 @@ export interface ZelinqaClientOptions {
   readonly maxRetries?: number;
   /** Fetch implementation. Defaults to the global `fetch`. */
   readonly fetch?: Fetch;
+  /**
+   * Lets the client run in a browser, where every visitor can read the API
+   * key. Defaults to `false`: the constructor throws where `window` and
+   * `document` both exist. Set it only for a key you accept to expose, such as
+   * one the user typed in, or in a test environment that simulates a browser.
+   */
+  readonly dangerouslyAllowBrowser?: boolean;
 }
 
 /** Per-call options accepted by every client method. */

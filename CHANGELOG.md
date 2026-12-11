@@ -35,9 +35,8 @@ domain without attributes works exactly as before.
   `VisitorAttributeChoice` and `VisitorAttributes` aliases.
   `ConfigurationResponse.attributes`, `ConfiguredQuestion.attribute_values` and
   `Dimension.attribute_values` default to `None`. `SessionCreateRequest`,
-  `ClientUpdates`, `QuestionPatch` and `DimensionPatch` accept the new fields
-  with their contract bounds, and `ConfigurationChange` includes
-  `AttributeChange`.
+  `ClientUpdates`, `QuestionPatch` and `DimensionPatch` accept the new fields,
+  and `ConfigurationChange` includes `AttributeChange`.
 - TypeScript: new exported types `AttributeChange`, `AttributeValue`,
   `AttributeValues`, `ConfiguredAttribute`, `VisitorAttributeChoice` and
   `VisitorAttributes`.
@@ -57,13 +56,111 @@ Identifiers generated on create:
   `ConfigurationCreatedChoice`, and the open `ConfigurationCreatedEntity` alias.
   `ConfigurationChangesResponse.created` is `None` when the response has no
   such field, as in the replay of a request recorded before it existed.
-  `QuestionPatch.choices` validates a mapping as a bounded
-  `ConfiguredChoiceInput`, like the other request models; a `ConfiguredChoice`
+  `QuestionPatch.choices` validates a mapping as a `ConfiguredChoiceInput`,
+  like the other request models; a `ConfiguredChoice`
   read from the configuration is still accepted, and the field is typed as a
   `Sequence` so that a `list[ConfiguredChoice]` still type-checks.
 - TypeScript: new exported types `ConfiguredChoiceInput` and
   `ConfigurationCreatedElement`; `ConfigurationChangesResponse.created` is
   optional.
+
+Requests, errors and responses:
+
+- Errors: when a response has no `X-Request-Id` header, `request_id`
+  (Python) and `requestId` (TypeScript) fall back to the `apigw-requestid`
+  header. The `401` and `403` answered by the API gateway itself carry only
+  that header, so these errors now give a request id to quote to support.
+- Python: opening a connection now times out after 5 seconds, or after
+  `timeout` when it is shorter. `timeout` keeps its meaning for each read,
+  write and wait for a pooled connection, so an unreachable host no longer
+  holds each attempt for the full 30 seconds.
+- Python: an idle connection now stays in the pool for 50 seconds, instead of
+  httpx's default 5, in the sync and the async clients. A conversation that
+  calls the API every few seconds reuses its connection instead of opening a
+  new one, with a new TLS handshake, for each call. The pool sizes keep
+  httpx's defaults: 100 connections, 20 of them idle.
+- Python: a request whose connection the server closed before sending any
+  response, as when it closes a pooled connection the client was about to
+  reuse, is sent again once, at once, on a new connection, instead of
+  failing with `ZelinqaConnectionError` when `max_retries=0` or waiting for
+  the backoff. This extra attempt does not count against `max_retries` and
+  happens at most once per call. It is safe because a `GET` only reads and
+  every mutation sends the same `Idempotency-Key` on each attempt.
+- Python: response models keep the fields a later API release adds instead of
+  dropping them, as the TypeScript SDK already exposes them: read them in
+  `model_extra`. `model_dump()` and `model_dump_json()` now include them.
+  Request models still refuse unknown fields, and a `ConfiguredChoice` read
+  from the configuration and sent back in a change still sends only its
+  documented fields.
+- Python: request models no longer check lengths, numbers of items or numeric
+  ranges, such as `max_turns` between 1 and 100, at most 10 `attributes` or a
+  choice label of at most 500 characters. The API judges them and answers
+  `422` (`ZelinqaValidationError`) when a value is out of its range, so a limit
+  the API raises needs no new SDK release. The structure is still checked
+  before any request: types, required fields, enumerations, fields that
+  exclude each other, and the values that cannot be empty, such as
+  `attributes={}`, an empty string or an empty `choice_ids` list.
+  `state_version`, `expected_draft_revision` and `order_position` still cannot
+  be negative. Response models are unchanged.
+- Python: the SDK's own checks raise the new `ZelinqaUsageError`, exported
+  from `zelinqa`, instead of a plain `ValueError`: an answer without the
+  `user_text` it needs or with a blank one, an unknown choice label, a
+  `poll_interval` or `timeout` not greater than zero, an empty API key,
+  idempotency key or identifier, an invalid `base_url`. It subclasses both
+  `ZelinqaError` and `ValueError`, so `except ValueError` keeps catching it,
+  and the messages are unchanged. A body refused by its request model still
+  raises `pydantic.ValidationError`, also a `ValueError`.
+- TypeScript: `timeoutMs` and the `signal` you pass now also cover reading the
+  response body, not only waiting for the headers. A body that stalls ends
+  the attempt once `timeoutMs` has elapsed, with `ZelinqaConnectionError`
+  after the retries, and aborting the signal while the body is read rejects
+  at once with its reason. Both used to wait for the end of the body.
+- TypeScript: `new ZelinqaClient()` and `new ZelinqaConfigurationClient()`
+  read the `ZELINQA_API_KEY` environment variable when `apiKey` is omitted, as
+  the Python clients do; `apiKey` is now optional in `ZelinqaClientOptions`.
+  The lookup never throws: where `process` is undefined, or the environment
+  cannot be read, the variable counts as unset and the constructor asks for a
+  key. An explicit `apiKey` always wins, and a blank one is still refused.
+- TypeScript: `new ZelinqaConfigurationClient()` reads
+  `ZELINQA_CONFIGURATION_API_KEY` first, then `ZELINQA_API_KEY`, as the Python
+  configuration client does. A blank variable counts as unset, and the error
+  for a missing key names both variables. `ZelinqaClient` still reads only
+  `ZELINQA_API_KEY`.
+- TypeScript: `ZelinqaClient` and `ZelinqaConfigurationClient` refuse to run
+  in a browser, where every visitor could read the API key: where `window` and
+  `document` both exist, the constructor throws an `Error` that explains why.
+  The new `dangerouslyAllowBrowser: true` option lets them run anyway, for a
+  key you accept to expose or a test environment that simulates a browser.
+  Server runtimes such as Node.js, which define no `document`, are unaffected.
+- READMEs: a five-line quickstart (client, session, first question, reply)
+  now comes before the complete console example, in Python and TypeScript.
+  Both are executed by the test suites. The TypeScript console example no
+  longer passes `apiKey: process.env.ZELINQA_API_KEY ?? ""`: the client reads
+  the variable itself.
+
+Consistency between the Python and TypeScript SDKs:
+
+- Python: `DomainMetadata` is exported from the `zelinqa` package root, like
+  the other models.
+- Python: `wait_for_compilation()` (sync and async) now rejects a
+  `poll_interval` of zero or NaN with a `ZelinqaUsageError`, a `ValueError`,
+  before any request, as `waitForCompilation()` already rejects
+  `pollIntervalMs: 0`. `poll_interval` must be greater than zero.
+- TypeScript: `ZelinqaIdempotencyKeyReusedError.idempotencyKey` gives the
+  reused key, read from `details.idempotency_key`, like `idempotency_key` in
+  Python.
+- Python: `answer_turn()`, `Session.answer()` and `AsyncSession.answer()` now
+  reject a `user_text` made only of whitespace with a `ZelinqaUsageError`, a
+  `ValueError`, for every question type and before any request, as
+  `answerTurn()` already does. A choice question answered with labels only is
+  unchanged.
+- Both SDKs now refuse an empty `attributes` object (`{}`) before any request,
+  wherever attributes are sent: session creation, `set_attributes()` /
+  `setAttributes()`, and `client_updates.attributes` in `next()` and
+  `apply_events()` / `applyEvents()`. Python raises a pydantic
+  `ValidationError`, a `ValueError`, and the `VisitorAttributes` alias now
+  requires at least one key; TypeScript throws a `TypeError`. The MCP server
+  already required at least one attribute.
 
 Also:
 
@@ -72,6 +169,10 @@ Also:
 - Guides: a visitor attributes section in both guides, whose examples are
   executed by the test suites; creating without ids and reading `created`; the
   error tables list the two attribute errors.
+- TypeScript guide: an optional recipe keeps idle connections for 50 seconds
+  instead of the 4 seconds of Node.js `fetch`, by passing undici's `fetch`
+  with an `Agent({ keepAliveTimeout: 50_000 })` as the `fetch` option. The SDK
+  itself still has no runtime dependency.
 
 ## 1.0.1 — 2026-09-29
 

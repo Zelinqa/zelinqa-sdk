@@ -195,6 +195,8 @@ async with AsyncZelinqaClient() as client:
 - `stop_reason`, `warnings`, `degraded_reasons` and the other enumerations the
   server emits accept values added by later API releases as plain strings: keep a
   default branch for values you do not know.
+- A field added to a response by a later API release is kept: read it in
+  `model_extra`. `model_dump()` includes it.
 - `degraded` / `degraded_reasons` say the turn was understood in reduced mode —
   typically because no `user_text` was provided.
 
@@ -374,6 +376,9 @@ id and by name, or an attribute also sent in `client_updates.data`, raise
 `ZelinqaInvalidChoiceError`. Nothing is applied in any of
 these cases.
 
+An empty `attributes` mapping, `{}`, names no attribute: the SDK raises a
+`ValueError` before any request.
+
 ### In the configuration
 
 Attributes are created, updated and deleted with `apply_changes`, like the
@@ -440,8 +445,10 @@ with ZelinqaConfigurationClient() as studio:
 
 ## Errors
 
-Every exception derives from `ZelinqaError`. The business envelope `code` decides
-the type first; the HTTP status decides when the body is not a V1 envelope.
+Every exception the SDK raises derives from `ZelinqaError`, except the
+`pydantic.ValidationError` of a request body (see below). The business envelope
+`code` decides the type first; the HTTP status decides when the body is not a
+V1 envelope.
 
 | Raised | Status / code | Notable attributes |
 |---|---|---|
@@ -466,6 +473,21 @@ the type first; the HTTP status decides when the body is not a V1 envelope.
 | `ZelinqaAPIError` | anything else | base of all of the above |
 | `ZelinqaConnectionError` | network failure or timeout, after every retry | |
 | `ZelinqaCompilationTimeoutError` | `wait_for_compilation` ran out of time | `compilation_id`, `timeout` |
+| `ZelinqaUsageError` | refused by the SDK before any request: an answer without the text it needs, an unknown choice label, a `poll_interval` or `timeout` not greater than zero, an empty key or identifier | also a `ValueError` |
+
+Request bodies are checked by their pydantic models before they are sent. A
+malformed body — a wrong type, a missing required field, an unknown field or
+value, an empty value such as `attributes={}` — raises
+`pydantic.ValidationError`, which is also a `ValueError`. Lengths, numbers of
+items and numeric ranges are left to the API, which answers `422`
+(`ZelinqaValidationError`). `except ValueError` catches both local refusals:
+
+```python
+try:
+    decision = session.answer(reply)
+except ValueError as error:  # ZelinqaUsageError or pydantic.ValidationError
+    print("not sent:", error)
+```
 
 `ZelinqaAPIError` always carries `status_code`, `code`, `message`, `request_id`,
 `details` and `retry_after`. `str(error)` reads
@@ -511,8 +533,24 @@ Retried, up to `max_retries` (default 2), with exponential backoff (0.5 s, 1 s,
 `502`, `503`, `504`, and the `idempotency_contention` envelope. `Retry-After`
 (seconds or HTTP date) and `details.retry_after_seconds` win over the backoff,
 clamped to 30 s. `GET` requests are retried the same way. `400`, `401`, `403`,
-`404`, `409`, `410` and `422` are never retried. `timeout` applies per attempt,
-so the worst case is roughly `timeout × (max_retries + 1)` plus the backoff.
+`404`, `409`, `410` and `422` are never retried.
+
+A request whose connection the server closed before sending any response — as
+when it closes a pooled connection the client was about to reuse — is sent
+again once, at once, on a new connection. That extra attempt happens even with
+`max_retries=0` and does not count against `max_retries`; it is safe because a
+`GET` only reads and a mutation carries the same `Idempotency-Key` on every
+attempt.
+
+`timeout` applies per attempt, so the worst case is roughly
+`timeout × (max_retries + 2)` plus the backoff. Opening a connection is bounded by 5 s, or by `timeout` when it is shorter, so
+an unreachable host fails each attempt after 5 s instead of after `timeout`.
+
+A client reuses its connections: an idle one stays in the pool for 50 s, instead
+of httpx's default 5 s, so a conversation that calls the API every few seconds
+does not open a new connection, with a new TLS handshake, for each call. If the
+server closed it meanwhile, the extra attempt above sends the request again.
+Keep one client for the life of your process rather than one per request.
 
 ## Security
 

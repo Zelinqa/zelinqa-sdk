@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 import { ZelinqaClient, ZelinqaConfigurationClient } from "../src/index.js";
 import {
   at,
@@ -30,7 +30,10 @@ async function run(source: string, globals: Record<string, unknown>): Promise<vo
   await runInNewContext(`(async () => { ${executable}\n})()`, globals);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 const SESSION_EXAMPLE = "session.setAttributes(";
 const CONFIGURATION_EXAMPLE = 'entity: "attribute"';
@@ -61,7 +64,7 @@ describe("visitor attributes guide", () => {
     await run(source, {
       ZelinqaClient,
       console: { log },
-      process: { env: { ZELINQA_RUNTIME_KEY: "guide-test-key" } },
+      process: { env: { ZELINQA_API_KEY: "guide-test-key" } },
     });
 
     expect(recorder.requests.map((request) => request.path)).toEqual([
@@ -111,7 +114,7 @@ describe("visitor attributes guide", () => {
     await run(source, {
       ZelinqaConfigurationClient,
       console: { log },
-      process: { env: { ZELINQA_CONFIGURATION_KEY: "guide-test-key" } },
+      process: { env: { ZELINQA_CONFIGURATION_API_KEY: "guide-test-key" } },
     });
 
     expect(recorder.requests.map((request) => request.path)).toEqual([
@@ -147,5 +150,36 @@ describe("visitor attributes guide", () => {
       expect(log).toHaveBeenCalledWith(element.change_index, element.entity);
     }
     expect(log).toHaveBeenLastCalledWith(["q_company_number"]);
+  });
+});
+
+const KEEP_ALIVE_EXAMPLE = "keepAliveTimeout: 50_000";
+
+describe("keep-alive recipe", () => {
+  it("sends every request through undici's fetch with a 50 s keep-alive agent", async () => {
+    vi.stubEnv("ZELINQA_API_KEY", "guide-test-key");
+    const source = guideExample(KEEP_ALIVE_EXAMPLE);
+    expect(source).toContain('import { Agent, fetch, type RequestInit } from "undici";');
+    // undici is not a dependency of the SDK: stand-ins record how it is used.
+    class Agent {
+      public constructor(public readonly options: unknown) {}
+    }
+    const undiciFetch = vi.fn(async (_url: string, _init: Record<string, unknown>) =>
+      jsonResponse(sharedExample("SessionNeuve")),
+    );
+    const executable = ts.transpileModule(
+      `${source.replace(/^import .+;\n/gm, "")}\nawait client.getSession("ses_01J8Z");`,
+      { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
+    ).outputText;
+
+    await run(executable, { Agent, fetch: undiciFetch, ZelinqaClient });
+
+    expect(undiciFetch).toHaveBeenCalledOnce();
+    const [url, init] = at(undiciFetch.mock.calls, 0);
+    expect(url).toBe("https://api.zelinqa.ai/v1/sessions/ses_01J8Z");
+    expect(init.dispatcher).toBeInstanceOf(Agent);
+    expect((init.dispatcher as Agent).options).toEqual({ keepAliveTimeout: 50_000 });
+    expect(init.headers).toMatchObject({ Authorization: "Bearer guide-test-key" });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 });
