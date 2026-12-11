@@ -9,7 +9,12 @@
  * The API key is written to exactly one place, the `Authorization` header. It is
  * never logged, never copied into an error and never returned by any accessor.
  */
-import { apiErrorFromResponse, ZelinqaAPIError, ZelinqaConnectionError } from "./errors.js";
+import {
+  apiErrorFromResponse,
+  requestIdFromHeaders,
+  ZelinqaAPIError,
+  ZelinqaConnectionError,
+} from "./errors.js";
 import type { Fetch, RequestOptions, ZelinqaClientOptions } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -197,7 +202,7 @@ export class HttpTransport {
     if (payload === undefined || typeof payload !== "object" || payload === null) {
       throw new ZelinqaAPIError("Zelinqa API returned a non-JSON response", {
         statusCode: response.status,
-        requestId: response.headers.get("X-Request-Id") ?? undefined,
+        requestId: requestIdFromHeaders(response.headers),
       });
     }
     return payload as T;

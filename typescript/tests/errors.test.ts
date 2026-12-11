@@ -164,6 +164,39 @@ describe("apiErrorFromResponse — gateway refusals", () => {
     expect(error.requestId).toBe("req_gateway");
   });
 
+  it.each([
+    [401, { message: "Unauthorized" }],
+    [403, { message: "Forbidden" }],
+  ])("reads apigw-requestid on a gateway %i, which carries no other id", async (status, body) => {
+    const recorder = recordFetch([
+      () => jsonResponse(body, { status, headers: { "apigw-requestid": "Q2F0Y2hNZUlm" } }),
+    ]);
+
+    const error = await client(recorder.fetch)
+      .getSession("ses_01J8Z")
+      .catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(ZelinqaAuthenticationError);
+    expect((error as ZelinqaAPIError).requestId).toBe("Q2F0Y2hNZUlm");
+    expect(String(error)).toContain("(request_id=Q2F0Y2hNZUlm)");
+  });
+
+  it("prefers X-Request-Id, then apigw-requestid, then x-amzn-RequestId", () => {
+    const all = new Headers({
+      "X-Request-Id": "req_service",
+      "apigw-requestid": "gateway_id",
+      "x-amzn-RequestId": "amzn_id",
+    });
+    expect(apiErrorFromResponse(500, null, all).requestId).toBe("req_service");
+    all.delete("X-Request-Id");
+    expect(apiErrorFromResponse(500, null, all).requestId).toBe("gateway_id");
+    all.delete("apigw-requestid");
+    expect(apiErrorFromResponse(500, null, all).requestId).toBe("amzn_id");
+    expect(apiErrorFromResponse(404, envelope("unknown_session"), all).requestId).toBe(
+      "req_unknown_session",
+    );
+  });
+
   it("maps bare statuses without a code", () => {
     expect(apiErrorFromResponse(404, null)).toBeInstanceOf(ZelinqaNotFoundError);
     expect(apiErrorFromResponse(409, null)).toBeInstanceOf(ZelinqaConflictError);
@@ -363,6 +396,18 @@ describe("end to end through the client", () => {
     expect(error).toBeInstanceOf(ZelinqaAPIError);
     expect((error as ZelinqaAPIError).message).toBe("Zelinqa API returned a non-JSON response");
     expect((error as ZelinqaAPIError).requestId).toBe("req_z");
+  });
+
+  it("reads apigw-requestid when a non-JSON success has no X-Request-Id", async () => {
+    const recorder = recordFetch([
+      () => new Response("<html>oops</html>", { headers: { "apigw-requestid": "gateway_id" } }),
+    ]);
+
+    const error = await client(recorder.fetch)
+      .getSession("ses_01J8Z")
+      .catch((cause: unknown) => cause);
+
+    expect((error as ZelinqaAPIError).requestId).toBe("gateway_id");
   });
 
   it("never leaks the API key into an error, a message or a stack", async () => {

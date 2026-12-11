@@ -227,6 +227,20 @@ function configurationIssues(value: unknown): readonly ConfigurationIssue[] {
   return Object.freeze(issues);
 }
 
+/**
+ * Request id of a response without a V1 envelope. The service sets
+ * `X-Request-Id`; the `401` and `403` the gateway answers itself carry only
+ * `apigw-requestid`.
+ */
+export function requestIdFromHeaders(headers: Headers | null | undefined): string | undefined {
+  return (
+    headers?.get("X-Request-Id") ??
+    headers?.get("apigw-requestid") ??
+    headers?.get("x-amzn-RequestId") ??
+    undefined
+  );
+}
+
 /** Seconds to wait, from `Retry-After`; accepts a delta in seconds or an HTTP-date. */
 export function parseRetryAfterHeader(
   value: string | null | undefined,
@@ -317,11 +331,7 @@ export function apiErrorFromResponse(
   const body = isRecord(payload) ? payload : undefined;
   const code = stringOrUndefined(body?.code);
   const details = isRecord(body?.details) ? Object.freeze({ ...body.details }) : undefined;
-  const requestId =
-    stringOrUndefined(body?.request_id) ??
-    headers?.get("X-Request-Id") ??
-    headers?.get("x-amzn-RequestId") ??
-    undefined;
+  const requestId = stringOrUndefined(body?.request_id) ?? requestIdFromHeaders(headers);
   const message =
     statusCode === 403 && code === undefined
       ? GATEWAY_FORBIDDEN_MESSAGE
