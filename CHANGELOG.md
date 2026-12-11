@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 — 2026-12-10
+## 1.1.0 — 2026-12-11
 
 Visitor attributes: characteristics of the visitor, such as a customer type,
 that decide which questions are asked. Every new field is optional, and a
