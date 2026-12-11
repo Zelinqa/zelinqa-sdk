@@ -137,17 +137,17 @@ AttributeValue: TypeAlias = Annotated[str, Field(min_length=1, max_length=60, pa
 
 #: Attribute id → values. On a question, the values for which it is asked; on a
 #: dimension, the values it is reserved to. In a change, only the listed
-#: attributes are replaced, and an empty list removes the filing for that one.
+#: attributes are replaced, and an empty list removes the sorting for that one.
 AttributeValues: TypeAlias = Annotated[
     dict[_AttributeId, Annotated[list[AttributeValue], Field(max_length=20)]],
     Field(max_length=10),
 ]
 
-#: A choice of an attribute's sorting question: its label or its ``maps_to_value``.
+#: A choice of an attribute's linked question: its label or its ``maps_to_value``.
 VisitorAttributeChoice: TypeAlias = Annotated[str, Field(min_length=1, max_length=500)]
 
 #: Attribute values the calling system already knows, keyed by attribute id or
-#: name. A list is accepted only when the sorting question is multiple choice.
+#: name. A list is accepted only when the linked question is multiple choice.
 VisitorAttributes: TypeAlias = Annotated[
     dict[
         Annotated[str, Field(min_length=1, max_length=128)],
@@ -657,8 +657,8 @@ class ConfiguredQuestion(ZelinqaResponseModel):
     """A question of the corpus, as configured in Zelinqa Studio.
 
     ``attribute_values`` maps an attribute id to the values for which the
-    question is asked. It is ``None`` when the question is filed under no
-    attribute: it is then asked to everyone.
+    question is asked. It is ``None`` when the question is sorted under no
+    attribute: it is then asked in all cases.
     """
 
     id: str

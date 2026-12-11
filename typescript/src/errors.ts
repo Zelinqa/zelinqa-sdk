@@ -164,7 +164,7 @@ export class ZelinqaInvalidChoiceError extends ZelinqaValidationError {}
 export class ZelinqaAttributeUnknownError extends ZelinqaValidationError {}
 /**
  * `422 attribute_value_unknown` — a visitor attribute value matches no choice of
- * its sorting question. `details.allowed_values` lists the accepted values.
+ * its linked question. `details.allowed_values` lists the accepted values.
  */
 export class ZelinqaAttributeValueUnknownError extends ZelinqaValidationError {}
 

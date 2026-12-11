@@ -80,6 +80,9 @@ def _questions_params(
     active: bool | None,
     type: QuestionType | None,
     search: str | None,
+    attribute_id: str | None,
+    attribute_value: str | None,
+    include_unassigned: bool | None,
     limit: int | None,
     cursor: str | None,
     output_format: str | None = None,
@@ -91,6 +94,9 @@ def _questions_params(
             "active": active,
             "type": type,
             "search": search,
+            "attribute_id": attribute_id,
+            "attribute_value": attribute_value,
+            "include_unassigned": include_unassigned,
             "limit": limit,
             "cursor": cursor,
             "format": output_format,
@@ -197,7 +203,7 @@ class ZelinqaConfigurationClient:
     def get_configuration(
         self, *, state: ConfigurationState = "published"
     ) -> ConfigurationResponse:
-        """Read the objective, dimensions, success informations and questions."""
+        """Read the objective, dimensions, success informations, questions and attributes."""
 
         attempt = self._executor.send(
             Request(method="GET", path=_CONFIGURATION, params=query_params({"state": state}))
@@ -212,10 +218,20 @@ class ZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        attribute_id: str | None = None,
+        attribute_value: str | None = None,
+        include_unassigned: bool | None = None,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> QuestionListResponse:
-        """Read one cursor page of the question corpus."""
+        """Read one cursor page of the question corpus.
+
+        ``attribute_id`` keeps the questions sorted under that attribute, and
+        ``attribute_value``, with ``attribute_id``, those sorted under that value
+        (ignoring case). ``include_unassigned=True``, with both, also keeps the
+        questions asked in all cases for that attribute: the list is then what a
+        visitor with that value can be asked, as far as this attribute goes.
+        """
 
         attempt = self._executor.send(
             Request(
@@ -227,6 +243,9 @@ class ZelinqaConfigurationClient:
                     active=active,
                     type=type,
                     search=search,
+                    attribute_id=attribute_id,
+                    attribute_value=attribute_value,
+                    include_unassigned=include_unassigned,
                     limit=limit,
                     cursor=cursor,
                 ),
@@ -242,6 +261,9 @@ class ZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        attribute_id: str | None = None,
+        attribute_value: str | None = None,
+        include_unassigned: bool | None = None,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> Iterator[ConfiguredQuestion]:
@@ -255,6 +277,9 @@ class ZelinqaConfigurationClient:
                 active=active,
                 type=type,
                 search=search,
+                attribute_id=attribute_id,
+                attribute_value=attribute_value,
+                include_unassigned=include_unassigned,
                 limit=limit,
                 cursor=next_cursor,
             )
@@ -271,8 +296,16 @@ class ZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        attribute_id: str | None = None,
+        attribute_value: str | None = None,
+        include_unassigned: bool | None = None,
     ) -> str:
-        """Export the filtered corpus as ``text/csv``, cursor pagination ignored."""
+        """Export the filtered corpus as ``text/csv``, cursor pagination ignored.
+
+        When the domain defines attributes, the export has one column per
+        attribute after ``active``, named after it, with the question's values
+        joined by ``|`` (empty for a question asked in all cases).
+        """
 
         attempt = self._executor.send(
             Request(
@@ -284,6 +317,9 @@ class ZelinqaConfigurationClient:
                     active=active,
                     type=type,
                     search=search,
+                    attribute_id=attribute_id,
+                    attribute_value=attribute_value,
+                    include_unassigned=include_unassigned,
                     limit=None,
                     cursor=None,
                     output_format="csv",
@@ -440,7 +476,7 @@ class AsyncZelinqaConfigurationClient:
     async def get_configuration(
         self, *, state: ConfigurationState = "published"
     ) -> ConfigurationResponse:
-        """Read the objective, dimensions, success informations and questions."""
+        """Read the objective, dimensions, success informations, questions and attributes."""
 
         attempt = await self._executor.send(
             Request(method="GET", path=_CONFIGURATION, params=query_params({"state": state}))
@@ -455,10 +491,20 @@ class AsyncZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        attribute_id: str | None = None,
+        attribute_value: str | None = None,
+        include_unassigned: bool | None = None,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> QuestionListResponse:
-        """Read one cursor page of the question corpus."""
+        """Read one cursor page of the question corpus.
+
+        ``attribute_id`` keeps the questions sorted under that attribute, and
+        ``attribute_value``, with ``attribute_id``, those sorted under that value
+        (ignoring case). ``include_unassigned=True``, with both, also keeps the
+        questions asked in all cases for that attribute: the list is then what a
+        visitor with that value can be asked, as far as this attribute goes.
+        """
 
         attempt = await self._executor.send(
             Request(
@@ -470,6 +516,9 @@ class AsyncZelinqaConfigurationClient:
                     active=active,
                     type=type,
                     search=search,
+                    attribute_id=attribute_id,
+                    attribute_value=attribute_value,
+                    include_unassigned=include_unassigned,
                     limit=limit,
                     cursor=cursor,
                 ),
@@ -485,6 +534,9 @@ class AsyncZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        attribute_id: str | None = None,
+        attribute_value: str | None = None,
+        include_unassigned: bool | None = None,
         limit: int | None = None,
         cursor: str | None = None,
     ) -> AsyncIterator[ConfiguredQuestion]:
@@ -498,6 +550,9 @@ class AsyncZelinqaConfigurationClient:
                 active=active,
                 type=type,
                 search=search,
+                attribute_id=attribute_id,
+                attribute_value=attribute_value,
+                include_unassigned=include_unassigned,
                 limit=limit,
                 cursor=next_cursor,
             )
@@ -515,8 +570,16 @@ class AsyncZelinqaConfigurationClient:
         active: bool | None = None,
         type: QuestionType | None = None,
         search: str | None = None,
+        attribute_id: str | None = None,
+        attribute_value: str | None = None,
+        include_unassigned: bool | None = None,
     ) -> str:
-        """Export the filtered corpus as ``text/csv``, cursor pagination ignored."""
+        """Export the filtered corpus as ``text/csv``, cursor pagination ignored.
+
+        When the domain defines attributes, the export has one column per
+        attribute after ``active``, named after it, with the question's values
+        joined by ``|`` (empty for a question asked in all cases).
+        """
 
         attempt = await self._executor.send(
             Request(
@@ -528,6 +591,9 @@ class AsyncZelinqaConfigurationClient:
                     active=active,
                     type=type,
                     search=search,
+                    attribute_id=attribute_id,
+                    attribute_value=attribute_value,
+                    include_unassigned=include_unassigned,
                     limit=None,
                     cursor=None,
                     output_format="csv",

@@ -2,6 +2,50 @@
 
 ## 1.1.0 — 2026-12-10
 
+Visitor attributes: characteristics of the visitor, such as a customer type,
+that decide which questions are asked. Every new field is optional, and a
+domain without attributes works exactly as before.
+
+- Sessions: `create_session()` and `start_session()` (Python, sync and async)
+  take `attributes`, the values the calling system already knows, keyed by
+  attribute id or name; in TypeScript, `createSession()` and `startSession()`
+  accept the same field. The new `Session.set_attributes()` and
+  `AsyncSession.set_attributes()` (Python) and `Session.setAttributes()`
+  (TypeScript) give or correct attributes
+  during the conversation without consuming a turn: they send
+  `client_updates.attributes` to `/events` with the tracked `state_version` and
+  adopt the returned state. `client_updates.attributes` is also accepted by
+  `next()` and `apply_events()` / `applyEvents()`.
+- Configuration: attributes are created, updated and deleted with
+  `apply_changes()` / `applyChanges()`; questions are sorted under values, and
+  dimensions (sub-goals) reserved for values, with `attribute_values`. An explicit `question_id=None` (Python) or
+  `question_id: null` detaches the linked question. `get_configuration()`
+  returns `attributes`, and each question and dimension its `attribute_values`.
+- Question listing: `list_questions`, `iter_questions` and
+  `export_questions_csv` (Python, sync and async) take `attribute_id`,
+  `attribute_value` and `include_unassigned`; in TypeScript, the same fields
+  are part of `ListQuestionsQuery`, used by `listQuestions`, `iterateQuestions`
+  and `exportQuestionsCsv`.
+- Errors: the new codes `attribute_unknown` and `attribute_value_unknown`,
+  returned by session creation, `/next` and `/events`, raise
+  `ZelinqaAttributeUnknownError` and `ZelinqaAttributeValueUnknownError`, both
+  subclasses of `ZelinqaValidationError`.
+- Python: models for the new schemas, `ConfiguredAttribute`, `AttributeChange`
+  and `AttributePatch`, plus the `AttributeValue`, `AttributeValues`,
+  `VisitorAttributeChoice` and `VisitorAttributes` aliases.
+  `ConfigurationResponse.attributes`, `ConfiguredQuestion.attribute_values` and
+  `Dimension.attribute_values` default to `None`. `SessionCreateRequest`,
+  `ClientUpdates`, `QuestionPatch` and `DimensionPatch` accept the new fields
+  with their contract bounds, and `ConfigurationChange` includes
+  `AttributeChange`.
+- TypeScript: new exported types `AttributeChange`, `AttributeValue`,
+  `AttributeValues`, `ConfiguredAttribute`, `VisitorAttributeChoice` and
+  `VisitorAttributes`.
+- Enumerations: `"attribute"` is added to `ConfigurationAuditResourceType` and to
+  the `ConfigurationIssue` entity.
+
+Identifiers generated on create:
+
 - `POST /v1/configuration/changes`: `id` is optional when creating a dimension,
   a question, a success information or an attribute, and when sending a
   choice. Zelinqa generates an identifier and returns it in the new `created`
@@ -20,30 +64,14 @@
 - TypeScript: new exported types `ConfiguredChoiceInput` and
   `ConfigurationCreatedElement`; `ConfigurationChangesResponse.created` is
   optional.
-- Guides: creating without ids and reading `created`; the error tables list
-  the two attribute errors.
+
+Also:
+
 - API contract snapshot synchronized with the current V1 contract, TypeScript
-  types regenerated. The contract adds visitor attributes: characteristics of
-  the visitor, such as a customer type, that decide which questions are asked.
-  Every new field is optional, and a domain without attributes reads exactly as
-  before.
-- Python: models for the new schemas, `ConfiguredAttribute`, `AttributeChange`
-  and `AttributePatch`, plus the `AttributeValue`, `AttributeValues`,
-  `VisitorAttributeChoice` and `VisitorAttributes` aliases.
-  `ConfigurationResponse.attributes`, `ConfiguredQuestion.attribute_values` and
-  `Dimension.attribute_values` default to `None`. The request models
-  `SessionCreateRequest`, `ClientUpdates`, `QuestionPatch` and `DimensionPatch`
-  accept the new optional fields, with their contract bounds, and
-  `ConfigurationChange` includes `AttributeChange`. An explicit
-  `question_id=None` in an attribute change is sent as `null`.
-- TypeScript: new exported types `AttributeChange`, `AttributeValue`,
-  `AttributeValues`, `ConfiguredAttribute`, `VisitorAttributeChoice` and
-  `VisitorAttributes`.
-- Errors: the new codes `attribute_unknown` and `attribute_value_unknown` raise
-  `ZelinqaAttributeUnknownError` and `ZelinqaAttributeValueUnknownError`, both
-  subclasses of `ZelinqaValidationError`.
-- Enumerations: `"attribute"` is added to `ConfigurationAuditResourceType` and to
-  the `ConfigurationIssue` entity.
+  types regenerated.
+- Guides: a visitor attributes section in both guides, whose examples are
+  executed by the test suites; creating without ids and reading `created`; the
+  error tables list the two attribute errors.
 
 ## 1.0.1 — 2026-09-29
 

@@ -17,6 +17,7 @@ import type {
   SessionCreateRequest,
   SessionEventsRequest,
   SessionState,
+  VisitorAttributes,
   ZelinqaClientOptions,
 } from "./types.js";
 
@@ -53,6 +54,10 @@ export class ZelinqaClient {
   /**
    * `POST /v1/sessions` — creates a session pinned to the configuration version
    * published at that moment. No candidate is returned yet: call `next` after.
+   *
+   * `attributes` gives the value of attributes the calling system already knows,
+   * such as a customer type read from a CRM, keyed by attribute id or name. The
+   * linked question of each one is then never asked.
    */
   public async createSession(
     body: SessionCreateRequest = {},
@@ -241,6 +246,20 @@ export class Session {
     );
     this.#absorb(state);
     return state;
+  }
+
+  /**
+   * Gives or corrects visitor attributes without consuming a turn: sends
+   * `client_updates.attributes` to `applyEvents` with the tracked `state_version`.
+   * The effect is that of an answer to each attribute's linked question; the
+   * pending decision is recomputed. To send attributes with a turn instead, pass
+   * `client_updates: { attributes }` to `next`.
+   */
+  public async setAttributes(
+    attributes: VisitorAttributes,
+    options?: RequestOptions,
+  ): Promise<SessionState> {
+    return await this.applyEvents({ client_updates: { attributes } }, options);
   }
 
   /** Re-reads the session and resynchronises the handle. */

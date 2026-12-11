@@ -59,6 +59,9 @@ ContextUpdateInput = ContextUpdate | Mapping[str, Any]
 ClientUpdatesInput = ClientUpdates | Mapping[str, Any]
 SelectionInput = SelectionOptions | Mapping[str, Any]
 InitialHistoryInput = Sequence[InitialHistoryItem | Mapping[str, Any]]
+#: Attribute id or name → a choice label (or ``maps_to_value``) of its sorting
+#: question, or several for a multiple-choice linked question.
+VisitorAttributesInput = Mapping[str, str | Sequence[str]]
 
 
 def _create_body(
@@ -66,6 +69,7 @@ def _create_body(
     client_reference: str | None,
     max_turns: int | None,
     initial_history: InitialHistoryInput | None,
+    attributes: VisitorAttributesInput | None,
 ) -> dict[str, Any]:
     raw: dict[str, Any] = {}
     if client_reference is not None:
@@ -74,7 +78,20 @@ def _create_body(
         raw["max_turns"] = max_turns
     if initial_history is not None:
         raw["initial_history"] = list(initial_history)
+    if attributes is not None:
+        raw["attributes"] = _attributes(attributes)
     return _dump(SessionCreateRequest.model_validate(raw))
+
+
+def _attributes(attributes: VisitorAttributesInput) -> dict[str, Any]:
+    """Copy the caller's mapping; a tuple of labels becomes a JSON list.
+
+    Values are validated by the request model, not here.
+    """
+
+    return {
+        key: list(value) if isinstance(value, tuple) else value for key, value in attributes.items()
+    }
 
 
 def _next_body(
@@ -190,9 +207,15 @@ class ZelinqaClient:
         client_reference: str | None = None,
         max_turns: int | None = None,
         initial_history: InitialHistoryInput | None = None,
+        attributes: VisitorAttributesInput | None = None,
         idempotency_key: str | None = None,
     ) -> SessionStateResponse:
-        """Create a session pinned to the configuration published right now."""
+        """Create a session pinned to the configuration published right now.
+
+        ``attributes`` gives the value of attributes the calling system already
+        knows, such as a customer type read from a CRM, keyed by attribute id or
+        name. The linked question of each one is then never asked.
+        """
 
         attempt = self._executor.send(
             Request(
@@ -202,6 +225,7 @@ class ZelinqaClient:
                     client_reference=client_reference,
                     max_turns=max_turns,
                     initial_history=initial_history,
+                    attributes=attributes,
                 ),
                 idempotency_key=resolve_idempotency_key(idempotency_key),
             )
@@ -297,6 +321,7 @@ class ZelinqaClient:
         client_reference: str | None = None,
         max_turns: int | None = None,
         initial_history: InitialHistoryInput | None = None,
+        attributes: VisitorAttributesInput | None = None,
         idempotency_key: str | None = None,
     ) -> Session:
         """Create a session and return a handle that tracks ``state_version``."""
@@ -307,6 +332,7 @@ class ZelinqaClient:
                 client_reference=client_reference,
                 max_turns=max_turns,
                 initial_history=initial_history,
+                attributes=attributes,
                 idempotency_key=idempotency_key,
             ),
         )
@@ -448,6 +474,26 @@ class Session:
             )
         )
 
+    def set_attributes(
+        self,
+        attributes: VisitorAttributesInput,
+        *,
+        idempotency_key: str | None = None,
+    ) -> SessionStateResponse:
+        """Give or correct visitor attributes, without consuming a turn.
+
+        Sends ``client_updates.attributes`` to ``/events`` with the tracked
+        version, keyed by attribute id or name. The effect is that of an answer
+        to each attribute's linked question; the pending decision is
+        recomputed. To send attributes with a turn instead, pass
+        ``client_updates={"attributes": ...}`` to :meth:`next`.
+        """
+
+        return self.apply_events(
+            client_updates={"attributes": _attributes(attributes)},
+            idempotency_key=idempotency_key,
+        )
+
     def refresh(self) -> SessionStateResponse:
         """Re-read the session and resynchronise the tracked version."""
 
@@ -523,9 +569,15 @@ class AsyncZelinqaClient:
         client_reference: str | None = None,
         max_turns: int | None = None,
         initial_history: InitialHistoryInput | None = None,
+        attributes: VisitorAttributesInput | None = None,
         idempotency_key: str | None = None,
     ) -> SessionStateResponse:
-        """Create a session pinned to the configuration published right now."""
+        """Create a session pinned to the configuration published right now.
+
+        ``attributes`` gives the value of attributes the calling system already
+        knows, such as a customer type read from a CRM, keyed by attribute id or
+        name. The linked question of each one is then never asked.
+        """
 
         attempt = await self._executor.send(
             Request(
@@ -535,6 +587,7 @@ class AsyncZelinqaClient:
                     client_reference=client_reference,
                     max_turns=max_turns,
                     initial_history=initial_history,
+                    attributes=attributes,
                 ),
                 idempotency_key=resolve_idempotency_key(idempotency_key),
             )
@@ -630,6 +683,7 @@ class AsyncZelinqaClient:
         client_reference: str | None = None,
         max_turns: int | None = None,
         initial_history: InitialHistoryInput | None = None,
+        attributes: VisitorAttributesInput | None = None,
         idempotency_key: str | None = None,
     ) -> AsyncSession:
         """Create a session and return a handle that tracks ``state_version``."""
@@ -640,6 +694,7 @@ class AsyncZelinqaClient:
                 client_reference=client_reference,
                 max_turns=max_turns,
                 initial_history=initial_history,
+                attributes=attributes,
                 idempotency_key=idempotency_key,
             ),
         )
@@ -768,6 +823,26 @@ class AsyncSession:
                 client_updates=client_updates,
                 idempotency_key=idempotency_key,
             )
+        )
+
+    async def set_attributes(
+        self,
+        attributes: VisitorAttributesInput,
+        *,
+        idempotency_key: str | None = None,
+    ) -> SessionStateResponse:
+        """Give or correct visitor attributes, without consuming a turn.
+
+        Sends ``client_updates.attributes`` to ``/events`` with the tracked
+        version, keyed by attribute id or name. The effect is that of an answer
+        to each attribute's linked question; the pending decision is
+        recomputed. To send attributes with a turn instead, pass
+        ``client_updates={"attributes": ...}`` to :meth:`next`.
+        """
+
+        return await self.apply_events(
+            client_updates={"attributes": _attributes(attributes)},
+            idempotency_key=idempotency_key,
         )
 
     async def refresh(self) -> SessionStateResponse:
