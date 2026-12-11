@@ -64,7 +64,7 @@ describe("visitor attributes guide", () => {
     await run(source, {
       ZelinqaClient,
       console: { log },
-      process: { env: { ZELINQA_RUNTIME_KEY: "guide-test-key" } },
+      process: { env: { ZELINQA_API_KEY: "guide-test-key" } },
     });
 
     expect(recorder.requests.map((request) => request.path)).toEqual([
@@ -114,7 +114,7 @@ describe("visitor attributes guide", () => {
     await run(source, {
       ZelinqaConfigurationClient,
       console: { log },
-      process: { env: { ZELINQA_CONFIGURATION_KEY: "guide-test-key" } },
+      process: { env: { ZELINQA_CONFIGURATION_API_KEY: "guide-test-key" } },
     });
 
     expect(recorder.requests.map((request) => request.path)).toEqual([

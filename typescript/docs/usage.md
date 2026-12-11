@@ -58,9 +58,9 @@ management. Zelinqa Studio shows a raw key only once.
 ```ts
 import { ZelinqaClient, ZelinqaConfigurationClient } from "@zelinqa/sdk";
 
-const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_RUNTIME_KEY ?? "" });
+const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_API_KEY ?? "" });
 const configuration = new ZelinqaConfigurationClient({
-  apiKey: process.env.ZELINQA_CONFIGURATION_KEY ?? "",
+  apiKey: process.env.ZELINQA_CONFIGURATION_API_KEY ?? "",
 });
 ```
 
@@ -326,7 +326,7 @@ question is multiple choice.
 ```ts
 import { ZelinqaClient } from "@zelinqa/sdk";
 
-const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_RUNTIME_KEY ?? "" });
+const runtime = new ZelinqaClient({ apiKey: process.env.ZELINQA_API_KEY ?? "" });
 
 // The CRM knows the customer type: the linked question is never asked.
 const session = await runtime.startSession({
@@ -368,7 +368,7 @@ element; otherwise leave it out and read the generated one from `created`.
 import { ZelinqaConfigurationClient } from "@zelinqa/sdk";
 
 const configuration = new ZelinqaConfigurationClient({
-  apiKey: process.env.ZELINQA_CONFIGURATION_KEY ?? "",
+  apiKey: process.env.ZELINQA_CONFIGURATION_API_KEY ?? "",
 });
 
 const applied = await configuration.applyChanges({
@@ -482,7 +482,7 @@ runtime whose global `fetch` you would rather not use.
 
 ```ts
 const client = new ZelinqaClient({
-  apiKey: process.env.ZELINQA_RUNTIME_KEY ?? "",
+  apiKey: process.env.ZELINQA_API_KEY ?? "",
   fetch: async (input, init) => {
     const started = Date.now();
     const response = await fetch(input, init);
