@@ -516,6 +516,8 @@ Retried, up to `max_retries` (default 2), with exponential backoff (0.5 s, 1 s,
 clamped to 30 s. `GET` requests are retried the same way. `400`, `401`, `403`,
 `404`, `409`, `410` and `422` are never retried. `timeout` applies per attempt,
 so the worst case is roughly `timeout × (max_retries + 1)` plus the backoff.
+Opening a connection is bounded by 5 s, or by `timeout` when it is shorter, so
+an unreachable host fails each attempt after 5 s instead of after `timeout`.
 
 ## Security
 

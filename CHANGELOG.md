@@ -71,6 +71,10 @@ Requests, errors and responses:
   (Python) and `requestId` (TypeScript) fall back to the `apigw-requestid`
   header. The `401` and `403` answered by the API gateway itself carry only
   that header, so these errors now give a request id to quote to support.
+- Python: opening a connection now times out after 5 seconds, or after
+  `timeout` when it is shorter. `timeout` keeps its meaning for each read,
+  write and wait for a pooled connection, so an unreachable host no longer
+  holds each attempt for the full 30 seconds.
 
 Consistency between the Python and TypeScript SDKs:
 

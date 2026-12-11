@@ -35,6 +35,10 @@ from .errors import (
 
 DEFAULT_BASE_URL = "https://api.zelinqa.ai"
 DEFAULT_TIMEOUT_SECONDS = 30.0
+#: Longest wait to open a connection, unless ``timeout`` is shorter. An
+#: unreachable host then fails fast instead of holding each attempt for the
+#: whole ``timeout``.
+CONNECT_TIMEOUT_SECONDS = 5.0
 DEFAULT_MAX_RETRIES = 2
 BASE_URL_ENV = "ZELINQA_BASE_URL"
 API_KEY_ENV = "ZELINQA_API_KEY"
@@ -86,6 +90,12 @@ def validate_timeout(timeout: float) -> float:
     if timeout <= 0:
         raise ValueError("timeout must be greater than zero")
     return timeout
+
+
+def http_timeout(timeout: float) -> httpx.Timeout:
+    """``timeout`` for each read, write and pool wait; at most 5 s to connect."""
+
+    return httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT_SECONDS))
 
 
 def validate_max_retries(max_retries: int) -> int:
@@ -326,7 +336,7 @@ class SyncExecutor(_Executor):
         self._http = httpx.Client(
             base_url=base_url,
             headers=client_headers(api_key),
-            timeout=timeout,
+            timeout=http_timeout(timeout),
             transport=transport,
         )
 
@@ -377,7 +387,7 @@ class AsyncExecutor(_Executor):
         self._http = httpx.AsyncClient(
             base_url=base_url,
             headers=client_headers(api_key),
-            timeout=timeout,
+            timeout=http_timeout(timeout),
             transport=transport,
         )
 
