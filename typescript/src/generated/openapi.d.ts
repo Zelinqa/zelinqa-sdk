@@ -1407,6 +1407,31 @@ export interface components {
          */
         SelectionWarning: "objective_achieved" | "eligibility_exhausted_fallback" | "constraints_relaxed";
         /**
+         * @description Valeur connue d'un attribut du visiteur, par exemple « Type de client :
+         *     Professionnel ». Elle vient de la donnée de la question reliée : une
+         *     valeur contestée par une réponse du visiteur reste celle-ci tant qu'elle
+         *     n'est pas corrigée, comme pour le choix des questions.
+         */
+        SessionAttribute: {
+            /** @description Identifiant de l'attribut dans la configuration publiée. */
+            id: string;
+            /** @description Nom de l'attribut dans la configuration publiée. */
+            name: string;
+            /**
+             * @description `client` si la valeur la plus récente a été donnée par le client
+             *     (`attributes` ou `client_updates`), `inferred` si Zelinqa l'a tirée
+             *     de la conversation.
+             * @enum {string}
+             */
+            source: "client" | "inferred";
+            /**
+             * @description Libellés des choix de la question reliée, le vocabulaire qu'accepte
+             *     `attributes` en entrée. Un seul élément pour une question à choix
+             *     unique.
+             */
+            values: string[];
+        };
+        /**
          * @description Le client ne choisit ni la version de configuration, ni une politique
          *     d'accusé de réception : la session épingle en interne la version publiée
          *     active au moment de sa création.
@@ -1435,6 +1460,12 @@ export interface components {
             state_version: number;
         };
         SessionStateResponse: {
+            /**
+             * @description Les attributs du visiteur dont la valeur est connue, dans l'ordre de
+             *     la configuration. Un attribut sans valeur connue n'apparaît pas.
+             *     Liste vide si aucun attribut n'est connu ou si le projet n'en a pas.
+             */
+            attributes: components["schemas"]["SessionAttribute"][];
             client_reference: string | null;
             degraded: boolean;
             max_turns: number;

@@ -347,6 +347,12 @@ turn, pass `client_updates: { attributes }` to `next()`. With explicit versions,
 pass `attributes` to `createSession()` and `client_updates: { attributes }` to
 `applyEvents()`.
 
+Every session state lists the attributes whose value is known, in
+`state.attributes`: each `SessionAttribute` has `id`, `name`, `values` (the
+choice labels of the linked question) and `source` (`client` when your system
+gave the latest value, `inferred` when Zelinqa took it from the conversation).
+`client.getSession(sessionId)` reads them back at any time.
+
 An attribute the domain does not define raises `ZelinqaAttributeUnknownError`
 (`details.known_attributes`); a value that matches no choice raises
 `ZelinqaAttributeValueUnknownError` (`details.allowed_values`). Several labels

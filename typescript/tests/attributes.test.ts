@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type NextRequest,
   type Session,
+  type SessionAttribute,
   type SessionCreateRequest,
   type SessionEventsRequest,
   type VisitorAttributes,
@@ -278,5 +279,35 @@ describe("question filters by attribute", () => {
       include_unassigned: "false",
       format: "csv",
     });
+  });
+});
+
+describe("known attributes in the session state", () => {
+  const known: SessionAttribute = {
+    id: "attr_type_client",
+    name: "Type de client",
+    values: ["Professionnel"],
+    source: "client",
+  };
+
+  it("reads them with getSession", async () => {
+    const recorder = recordFetch([() => jsonResponse({ ...SESSION_NEUVE, attributes: [known] })]);
+    const state = await runtime(recorder.fetch).getSession("ses_01J8Z");
+    expect(state.attributes).toEqual([known]);
+  });
+
+  it("returns them from setAttributes and keeps them on the handle", async () => {
+    const recorder = recordFetch([
+      () => jsonResponse(SESSION_NEUVE, { status: 201 }),
+      () => jsonResponse({ ...SESSION_NEUVE, attributes: [known] }),
+    ]);
+    const session = await runtime(recorder.fetch).startSession();
+    const state = await session.setAttributes({ "Type de client": "Professionnel" });
+    expect(state.attributes.map((attribute) => attribute.name)).toEqual(["Type de client"]);
+    expect(session.state?.attributes).toEqual([known]);
+  });
+
+  it("is an empty list in the documented new session", () => {
+    expect(SESSION_NEUVE.attributes).toEqual([]);
   });
 });

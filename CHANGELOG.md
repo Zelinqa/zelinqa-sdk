@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Sessions: the session state returns `attributes`, the visitor attributes
+  whose value is known, in configuration order. Each `SessionAttribute` has
+  `id`, `name`, `values` (the choice labels of the linked question) and
+  `source`: `client` when the calling system gave the latest value, `inferred`
+  when Zelinqa took it from the conversation. `get_session()` / `getSession()`,
+  `create_session()` / `createSession()`, `apply_events()` / `applyEvents()`
+  and `set_attributes()` / `setAttributes()` return it. In Python, a state from
+  an API that predates the field reads as an empty list.
+
 ## 1.1.0 — 2026-12-11
 
 Visitor attributes: characteristics of the visitor, such as a customer type,

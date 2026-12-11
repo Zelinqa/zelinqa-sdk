@@ -134,6 +134,7 @@ export type {
   RequestOptions,
   SelectionOptions,
   SelectionWarning,
+  SessionAttribute,
   SessionCreateRequest,
   SessionEventsRequest,
   SessionState,
