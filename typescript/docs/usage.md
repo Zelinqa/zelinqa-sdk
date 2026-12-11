@@ -493,6 +493,32 @@ const client = new ZelinqaClient({
 });
 ```
 
+### Optional: keep idle connections longer
+
+Node.js closes an idle `fetch` connection after 4 s, so a conversation that
+calls the API every few seconds opens a new connection, with a new TLS
+handshake, for most calls. To keep one for 50 s, add
+[undici](https://github.com/nodejs/undici) to your project (`pnpm add undici`;
+undici 8 needs Node.js 22.19 or later, use `undici@7` before) and pass its
+`fetch` with an `Agent`. This is optional: the SDK itself has no dependency.
+
+```ts
+import { type Fetch, ZelinqaClient } from "@zelinqa/sdk";
+import { Agent, fetch, type RequestInit } from "undici";
+
+// Keep an idle connection for 50 s instead of 4 s.
+const dispatcher = new Agent({ keepAliveTimeout: 50_000 });
+
+const client = new ZelinqaClient({
+  // The SDK calls fetch(url, init) with a URL string. undici's types differ
+  // slightly from the DOM ones the SDK declares, hence the cast.
+  fetch: ((url: string, init: RequestInit) =>
+    fetch(url, { ...init, dispatcher })) as unknown as Fetch,
+});
+```
+
+Keep one client, and so one `Agent`, for the life of your process.
+
 ## Types
 
 All wire types are generated from `openapi/nbq-v1.openapi.yaml` and re-exported

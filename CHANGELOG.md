@@ -169,6 +169,10 @@ Also:
 - Guides: a visitor attributes section in both guides, whose examples are
   executed by the test suites; creating without ids and reading `created`; the
   error tables list the two attribute errors.
+- TypeScript guide: an optional recipe keeps idle connections for 50 seconds
+  instead of the 4 seconds of Node.js `fetch`, by passing undici's `fetch`
+  with an `Agent({ keepAliveTimeout: 50_000 })` as the `fetch` option. The SDK
+  itself still has no runtime dependency.
 
 ## 1.0.1 — 2026-09-29
 
