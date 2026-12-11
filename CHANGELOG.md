@@ -65,6 +65,11 @@ Identifiers generated on create:
   `ConfigurationCreatedElement`; `ConfigurationChangesResponse.created` is
   optional.
 
+Consistency between the Python and TypeScript SDKs:
+
+- Python: `DomainMetadata` is exported from the `zelinqa` package root, like
+  the other models.
+
 Also:
 
 - API contract snapshot synchronized with the current V1 contract, TypeScript
