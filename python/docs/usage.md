@@ -374,6 +374,9 @@ id and by name, or an attribute also sent in `client_updates.data`, raise
 `ZelinqaInvalidChoiceError`. Nothing is applied in any of
 these cases.
 
+An empty `attributes` mapping, `{}`, names no attribute: the SDK raises a
+`ValueError` before any request.
+
 ### In the configuration
 
 Attributes are created, updated and deleted with `apply_changes`, like the

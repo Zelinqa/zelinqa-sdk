@@ -80,6 +80,13 @@ Consistency between the Python and TypeScript SDKs:
   reject a `user_text` made only of whitespace with a `ValueError`, for every
   question type and before any request, as `answerTurn()` already does. A
   choice question answered with labels only is unchanged.
+- Both SDKs now refuse an empty `attributes` object (`{}`) before any request,
+  wherever attributes are sent: session creation, `set_attributes()` /
+  `setAttributes()`, and `client_updates.attributes` in `next()` and
+  `apply_events()` / `applyEvents()`. Python raises a pydantic
+  `ValidationError`, a `ValueError`, and the `VisitorAttributes` alias now
+  requires at least one key; TypeScript throws a `TypeError`. The MCP server
+  already required at least one attribute.
 
 Also:
 

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   type NextRequest,
+  type Session,
   type SessionCreateRequest,
   type SessionEventsRequest,
   type VisitorAttributes,
@@ -178,6 +179,49 @@ describe("Session.setAttributes", () => {
     ]);
     expect(session.stateVersion).toBe(4);
     expect(session.pendingDecision?.decision_id).toBe("dec_7f2a");
+  });
+});
+
+describe("empty attributes", () => {
+  const EMPTY_ATTRIBUTES_MESSAGE = "attributes must name at least one attribute";
+
+  it.each<[string, (client: ZelinqaClient) => Promise<unknown>]>([
+    ["createSession", (client) => client.createSession({ attributes: {} })],
+    ["startSession", (client) => client.startSession({ attributes: {} })],
+    [
+      "next",
+      (client) =>
+        client.next("ses_01J8Z", { state_version: 0, client_updates: { attributes: {} } }),
+    ],
+    [
+      "applyEvents",
+      (client) =>
+        client.applyEvents("ses_01J8Z", { state_version: 0, client_updates: { attributes: {} } }),
+    ],
+  ])("ZelinqaClient.%s refuses an empty attributes object before sending", async (_, call) => {
+    const recorder = recordFetch([() => jsonResponse(SESSION_NEUVE, { status: 201 })]);
+
+    const error = await call(runtime(recorder.fetch)).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toBe(EMPTY_ATTRIBUTES_MESSAGE);
+    expect(recorder.requests).toHaveLength(0);
+  });
+
+  it.each<[string, (session: Session) => Promise<unknown>]>([
+    ["setAttributes", (session) => session.setAttributes({})],
+    ["next", (session) => session.next({ client_updates: { attributes: {} } })],
+    ["applyEvents", (session) => session.applyEvents({ client_updates: { attributes: {} } })],
+  ])("Session.%s refuses an empty attributes object before sending", async (_, call) => {
+    const recorder = recordFetch([() => jsonResponse(SESSION_NEUVE, { status: 201 })]);
+    const session = await runtime(recorder.fetch).startSession();
+
+    const error = await call(session).catch((cause: unknown) => cause);
+
+    expect(error).toBeInstanceOf(TypeError);
+    expect((error as TypeError).message).toBe(EMPTY_ATTRIBUTES_MESSAGE);
+    expect(recorder.requests).toHaveLength(1);
+    expect(session.stateVersion).toBe(0);
   });
 });
 

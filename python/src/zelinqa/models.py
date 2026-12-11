@@ -148,13 +148,14 @@ VisitorAttributeChoice: TypeAlias = Annotated[str, Field(min_length=1, max_lengt
 
 #: Attribute values the calling system already knows, keyed by attribute id or
 #: name. A list is accepted only when the linked question is multiple choice.
+#: At least one attribute: an empty mapping is refused before it is sent.
 VisitorAttributes: TypeAlias = Annotated[
     dict[
         Annotated[str, Field(min_length=1, max_length=128)],
         VisitorAttributeChoice
         | Annotated[list[VisitorAttributeChoice], Field(min_length=1, max_length=50)],
     ],
-    Field(max_length=10),
+    Field(min_length=1, max_length=10),
 ]
 
 

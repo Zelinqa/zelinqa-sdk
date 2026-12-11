@@ -348,6 +348,9 @@ name, or an attribute also sent in `client_updates.data`, raise
 `ZelinqaInvalidChoiceError`. Nothing is applied in any of these
 cases.
 
+An empty `attributes` object, `{}`, names no attribute: the SDK throws a
+`TypeError` before any request.
+
 ### In the configuration
 
 Attributes are created, updated and deleted with `applyChanges`, like the other
