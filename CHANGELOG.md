@@ -65,13 +65,19 @@ Identifiers generated on create:
   `ConfigurationCreatedElement`; `ConfigurationChangesResponse.created` is
   optional.
 
+Requests, errors and responses:
+
+- Errors: when a response has no `X-Request-Id` header, `request_id`
+  (Python) and `requestId` (TypeScript) fall back to the `apigw-requestid`
+  header. The `401` and `403` answered by the API gateway itself carry only
+  that header, so these errors now give a request id to quote to support.
+
 Consistency between the Python and TypeScript SDKs:
 
 - Python: `DomainMetadata` is exported from the `zelinqa` package root, like
   the other models.
 - Python: `wait_for_compilation()` (sync and async) now rejects a
-  `poll_interval` of zero, or one that is not a number, with a `ValueError`
-  before any request, as `waitForCompilation()` already rejects
+  `poll_interval` of zero or NaN with a `ValueError` before any request, as `waitForCompilation()` already rejects
   `pollIntervalMs: 0`. `poll_interval` must be greater than zero.
 - TypeScript: `ZelinqaIdempotencyKeyReusedError.idempotencyKey` gives the
   reused key, read from `details.idempotency_key`, like `idempotency_key` in
