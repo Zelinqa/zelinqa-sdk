@@ -135,7 +135,15 @@ export class ZelinqaStateVersionConflictError extends ZelinqaConflictError {
 }
 
 /** `409 idempotency_key_reused` — same key, different body. Definitive. */
-export class ZelinqaIdempotencyKeyReusedError extends ZelinqaConflictError {}
+export class ZelinqaIdempotencyKeyReusedError extends ZelinqaConflictError {
+  /** The reused key, from `details.idempotency_key`. */
+  public readonly idempotencyKey: string | undefined;
+
+  public constructor(message: string, options: ZelinqaAPIErrorOptions) {
+    super(message, options);
+    this.idempotencyKey = stringOrUndefined(this.details.idempotency_key);
+  }
+}
 
 /** `409 compilation_in_progress` — a job is already queued or running for this Zelinqa. */
 export class ZelinqaCompilationInProgressError extends ZelinqaConflictError {

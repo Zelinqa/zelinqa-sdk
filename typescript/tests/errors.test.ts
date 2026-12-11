@@ -198,6 +198,27 @@ describe("apiErrorFromResponse — detail extraction", () => {
     expect(error.currentStateVersion).toBe(8);
   });
 
+  it("reads the key of a 409 idempotency_key_reused", () => {
+    const error = apiErrorFromResponse(
+      409,
+      errorExample("IdempotencyConflict"),
+    ) as ZelinqaIdempotencyKeyReusedError;
+
+    expect(error).toBeInstanceOf(ZelinqaIdempotencyKeyReusedError);
+    expect(error.idempotencyKey).toBe("create-session-8842");
+  });
+
+  it("leaves idempotencyKey undefined when details do not carry it", () => {
+    const error = apiErrorFromResponse(409, {
+      code: "idempotency_key_reused",
+      message: "Key reused",
+      details: { idempotency_key: 42 },
+    }) as ZelinqaIdempotencyKeyReusedError;
+
+    expect(error).toBeInstanceOf(ZelinqaIdempotencyKeyReusedError);
+    expect(error.idempotencyKey).toBeUndefined();
+  });
+
   it("reads the job of a 409 compilation_in_progress", () => {
     const error = apiErrorFromResponse(
       409,

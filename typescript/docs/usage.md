@@ -425,7 +425,7 @@ raise native JavaScript errors.
 | `ZelinqaAuthenticationError` | `401` (no `Authorization` header) **or** `403` without a V1 envelope: key invalid, revoked, expired, or missing the scope the gateway requires for the route |
 | `ZelinqaInsufficientScopeError` | `403` with `insufficient_scope`: the service's dynamic check — today only `?state=draft` without `configuration:write`. Carries `requiredScopes` / `grantedScopes` |
 | `ZelinqaNotFoundError` | `404`; specialised as `ZelinqaUnknownSessionError`, `ZelinqaUnknownConfigurationError`, `ZelinqaUnknownCompilationError` |
-| `ZelinqaConflictError` | `409`; specialised as `ZelinqaStateVersionConflictError` (`suppliedStateVersion`, `currentStateVersion`), `ZelinqaIdempotencyKeyReusedError`, `ZelinqaCompilationInProgressError` (`compilationId`, `compilationStatus`) |
+| `ZelinqaConflictError` | `409`; specialised as `ZelinqaStateVersionConflictError` (`suppliedStateVersion`, `currentStateVersion`), `ZelinqaIdempotencyKeyReusedError` (`idempotencyKey`), `ZelinqaCompilationInProgressError` (`compilationId`, `compilationStatus`) |
 | `ZelinqaCompiledArtifactUnavailableError` | `410`: the artifact pinned by the session is unreachable |
 | `ZelinqaValidationError` | `422`; specialised as `ZelinqaInvalidPreviousTurnError`, `ZelinqaConstraintNoMatchError`, `ZelinqaInvalidChoiceError`, `ZelinqaAttributeUnknownError`, `ZelinqaAttributeValueUnknownError`, `ZelinqaConfigurationValidationError` (`issues`) |
 | `ZelinqaRateLimitError` | `429`; retried automatically first |

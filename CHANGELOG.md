@@ -73,6 +73,9 @@ Consistency between the Python and TypeScript SDKs:
   `poll_interval` of zero, or one that is not a number, with a `ValueError`
   before any request, as `waitForCompilation()` already rejects
   `pollIntervalMs: 0`. `poll_interval` must be greater than zero.
+- TypeScript: `ZelinqaIdempotencyKeyReusedError.idempotencyKey` gives the
+  reused key, read from `details.idempotency_key`, like `idempotency_key` in
+  Python.
 
 Also:
 
