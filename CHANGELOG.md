@@ -92,6 +92,9 @@ Requests, errors and responses:
   The lookup never throws: where `process` is undefined, or the environment
   cannot be read, the variable counts as unset and the constructor asks for a
   key. An explicit `apiKey` always wins, and a blank one is still refused.
+- READMEs: a five-line quickstart (client, session, first question, reply)
+  now comes before the complete console example, in Python and TypeScript.
+  Both are executed by the test suites.
 
 Consistency between the Python and TypeScript SDKs:
 

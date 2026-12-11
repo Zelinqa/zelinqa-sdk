@@ -23,6 +23,23 @@ export ZELINQA_API_KEY="YOUR_RUNTIME_API_KEY"
 
 Keep API keys out of browser code, mobile apps, logs and source control.
 
+## Quickstart
+
+Open a session, show the first question and send the person's reply:
+
+```python
+from zelinqa import ZelinqaClient
+
+client = ZelinqaClient()  # reads ZELINQA_API_KEY
+session = client.start_session()
+decision = session.next()
+print(decision.candidates[0].text)
+decision = session.answer("We want to qualify the requests from our website.")
+```
+
+`answer()` records the reply and returns the next decision. The example below
+handles choices, empty replies and the end of the conversation.
+
 ## Get a question and send the reply
 
 This small console example asks one question and submits the person's reply.
