@@ -35,9 +35,8 @@ domain without attributes works exactly as before.
   `VisitorAttributeChoice` and `VisitorAttributes` aliases.
   `ConfigurationResponse.attributes`, `ConfiguredQuestion.attribute_values` and
   `Dimension.attribute_values` default to `None`. `SessionCreateRequest`,
-  `ClientUpdates`, `QuestionPatch` and `DimensionPatch` accept the new fields
-  with their contract bounds, and `ConfigurationChange` includes
-  `AttributeChange`.
+  `ClientUpdates`, `QuestionPatch` and `DimensionPatch` accept the new fields,
+  and `ConfigurationChange` includes `AttributeChange`.
 - TypeScript: new exported types `AttributeChange`, `AttributeValue`,
   `AttributeValues`, `ConfiguredAttribute`, `VisitorAttributeChoice` and
   `VisitorAttributes`.
@@ -57,8 +56,8 @@ Identifiers generated on create:
   `ConfigurationCreatedChoice`, and the open `ConfigurationCreatedEntity` alias.
   `ConfigurationChangesResponse.created` is `None` when the response has no
   such field, as in the replay of a request recorded before it existed.
-  `QuestionPatch.choices` validates a mapping as a bounded
-  `ConfiguredChoiceInput`, like the other request models; a `ConfiguredChoice`
+  `QuestionPatch.choices` validates a mapping as a `ConfiguredChoiceInput`,
+  like the other request models; a `ConfiguredChoice`
   read from the configuration is still accepted, and the field is typed as a
   `Sequence` so that a `list[ConfiguredChoice]` still type-checks.
 - TypeScript: new exported types `ConfiguredChoiceInput` and
@@ -81,6 +80,16 @@ Requests, errors and responses:
   Request models still refuse unknown fields, and a `ConfiguredChoice` read
   from the configuration and sent back in a change still sends only its
   documented fields.
+- Python: request models no longer check lengths, numbers of items or numeric
+  ranges, such as `max_turns` between 1 and 100, at most 10 `attributes` or a
+  choice label of at most 500 characters. The API judges them and answers
+  `422` (`ZelinqaValidationError`) when a value is out of its range, so a limit
+  the API raises needs no new SDK release. The structure is still checked
+  before any request: types, required fields, enumerations, fields that
+  exclude each other, and the values that cannot be empty, such as
+  `attributes={}`, an empty string or an empty `choice_ids` list.
+  `state_version`, `expected_draft_revision` and `order_position` still cannot
+  be negative. Response models are unchanged.
 - TypeScript: `timeoutMs` and the `signal` you pass now also cover reading the
   response body, not only waiting for the headers. A body that stalls ends
   the attempt once `timeoutMs` has elapsed, with `ZelinqaConnectionError`

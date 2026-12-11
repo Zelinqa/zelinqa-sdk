@@ -562,20 +562,25 @@ def test_update_and_delete_still_require_an_id(change: dict[str, Any]) -> None:
     assert recorder.requests == []
 
 
-def test_choices_are_bounded_and_accept_a_configured_choice() -> None:
+def test_choices_are_validated_and_accept_a_configured_choice() -> None:
     read_back = ConfiguredChoice(id="choice_1m", label="Dans le mois", maps_to_value="dans_le_mois")
-    patch = QuestionPatch(id="q_delivery_window", choices=[read_back, {"label": "Plus tard"}])
+    long_label = "x" * 501
+    patch = QuestionPatch(
+        id="q_delivery_window",
+        choices=[read_back, {"label": "Plus tard"}, {"label": long_label}],
+    )
     recorder = Recorder(json_response(200, CHANGES_APPLIED))
     with sync_client(recorder) as client:
         client.apply_changes([QuestionChange(operation="update", question=patch)])
         with pytest.raises(ValueError, match="label"):
-            QuestionPatch(choices=[{"label": "x" * 501}])
+            QuestionPatch(choices=[{"label": ""}])
         with pytest.raises(ValueError, match="id"):
             QuestionPatch(choices=[{"id": "", "label": "Plus tard"}])
 
     assert recorder.body()["changes"][0]["question"]["choices"] == [
         {"id": "choice_1m", "label": "Dans le mois", "maps_to_value": "dans_le_mois"},
         {"label": "Plus tard"},
+        {"label": long_label},
     ]
 
 

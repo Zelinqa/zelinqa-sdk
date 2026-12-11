@@ -78,14 +78,13 @@ def test_create_session_omits_attributes_by_default() -> None:
 @pytest.mark.parametrize(
     "attributes",
     [
-        {f"attribute_{index}": "Web" for index in range(11)},
         {"": "Web"},
         {"customer_type": ""},
         {"customer_type": []},
         {"customer_type": 3},
         {},
     ],
-    ids=["too-many", "empty-key", "empty-value", "empty-list", "not-a-label", "empty-object"],
+    ids=["empty-key", "empty-value", "empty-list", "not-a-label", "empty-object"],
 )
 def test_create_session_rejects_invalid_attributes_before_sending(attributes: Any) -> None:
     recorder = Recorder(json_response(201, SESSION_NEUVE))
@@ -93,6 +92,14 @@ def test_create_session_rejects_invalid_attributes_before_sending(attributes: An
         with pytest.raises(ValueError, match="attributes"):
             client.create_session(attributes=attributes)
     assert recorder.requests == []
+
+
+def test_create_session_leaves_the_number_of_attributes_to_the_api() -> None:
+    attributes = {f"attribute_{index}": "Web" for index in range(11)}
+    recorder = Recorder(json_response(201, SESSION_NEUVE))
+    with sync_client(recorder) as client:
+        client.create_session(attributes=attributes)
+    assert recorder.body() == {"attributes": attributes}
 
 
 def test_create_session_raises_the_unknown_attribute_error() -> None:

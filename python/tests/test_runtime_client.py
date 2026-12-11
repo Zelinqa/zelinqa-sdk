@@ -340,15 +340,12 @@ def test_apply_events_sends_known_attributes() -> None:
     }
 
 
-def test_apply_events_rejects_more_than_ten_attributes() -> None:
+def test_apply_events_leaves_the_number_of_attributes_to_the_api() -> None:
     recorder = Recorder(json_response(200, SESSION_NEUVE))
     attributes = {f"attribute_{index}": "Web" for index in range(11)}
     with sync_client(recorder) as client:
-        with pytest.raises(ValueError, match="attributes"):
-            client.apply_events(
-                "ses_01J8Z", state_version=2, client_updates={"attributes": attributes}
-            )
-    assert recorder.requests == []
+        client.apply_events("ses_01J8Z", state_version=2, client_updates={"attributes": attributes})
+    assert recorder.body() == {"state_version": 2, "client_updates": {"attributes": attributes}}
 
 
 def test_apply_events_requires_a_payload() -> None:
