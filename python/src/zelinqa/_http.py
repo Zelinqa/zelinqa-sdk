@@ -29,6 +29,7 @@ from .errors import (
     MAX_RETRY_AFTER_SECONDS,
     ZelinqaAPIError,
     ZelinqaConnectionError,
+    ZelinqaUsageError,
     api_error_from_response,
     parse_retry_after,
 )
@@ -62,14 +63,14 @@ def resolve_api_key(api_key: str | None, *, env_names: tuple[str, ...]) -> str:
 
     if api_key is not None:
         if not api_key.strip():
-            raise ValueError("api_key must not be empty")
+            raise ZelinqaUsageError("api_key must not be empty")
         return api_key
     for name in env_names:
         value = os.environ.get(name)
         if value and value.strip():
             return value
     joined = " or ".join(env_names)
-    raise ValueError(f"an API key is required: pass api_key= or set {joined}")
+    raise ZelinqaUsageError(f"an API key is required: pass api_key= or set {joined}")
 
 
 def resolve_base_url(base_url: str | None) -> str:
@@ -78,17 +79,17 @@ def resolve_base_url(base_url: str | None) -> str:
     candidate = base_url or os.environ.get(BASE_URL_ENV) or DEFAULT_BASE_URL
     parsed = urlsplit(candidate)
     if parsed.scheme not in ("https", "http") or not parsed.netloc:
-        raise ValueError("base_url must be an absolute HTTP(S) URL")
+        raise ZelinqaUsageError("base_url must be an absolute HTTP(S) URL")
     if parsed.username or parsed.password:
-        raise ValueError("base_url must not contain credentials")
+        raise ZelinqaUsageError("base_url must not contain credentials")
     if parsed.query or parsed.fragment:
-        raise ValueError("base_url must not contain a query string or fragment")
+        raise ZelinqaUsageError("base_url must not contain a query string or fragment")
     return candidate.rstrip("/")
 
 
 def validate_timeout(timeout: float) -> float:
     if timeout <= 0:
-        raise ValueError("timeout must be greater than zero")
+        raise ZelinqaUsageError("timeout must be greater than zero")
     return timeout
 
 
@@ -100,7 +101,7 @@ def http_timeout(timeout: float) -> httpx.Timeout:
 
 def validate_max_retries(max_retries: int) -> int:
     if max_retries < 0:
-        raise ValueError("max_retries must be zero or greater")
+        raise ZelinqaUsageError("max_retries must be zero or greater")
     return max_retries
 
 
@@ -130,9 +131,9 @@ def resolve_idempotency_key(idempotency_key: str | None) -> str:
     if idempotency_key is None:
         return new_idempotency_key()
     if not idempotency_key.strip():
-        raise ValueError("idempotency_key must not be empty")
+        raise ZelinqaUsageError("idempotency_key must not be empty")
     if not 8 <= len(idempotency_key) <= 128:
-        raise ValueError("idempotency_key must be between 8 and 128 characters")
+        raise ZelinqaUsageError("idempotency_key must be between 8 and 128 characters")
     return idempotency_key
 
 
@@ -140,7 +141,7 @@ def path_segment(value: str) -> str:
     """Escape one path segment so an identifier can never traverse the path."""
 
     if not value or not value.strip():
-        raise ValueError("path identifiers must not be empty")
+        raise ZelinqaUsageError("path identifiers must not be empty")
     return quote(value, safe="")
 
 

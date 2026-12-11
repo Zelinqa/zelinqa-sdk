@@ -46,6 +46,7 @@ from .errors import (
     ZelinqaUnknownCompilationError,
     ZelinqaUnknownConfigurationError,
     ZelinqaUnknownSessionError,
+    ZelinqaUsageError,
     ZelinqaValidationError,
 )
 from .models import (
@@ -316,6 +317,7 @@ __all__ = [
     "ZelinqaUnknownCompilationError",
     "ZelinqaUnknownConfigurationError",
     "ZelinqaUnknownSessionError",
+    "ZelinqaUsageError",
     "ZelinqaValidationError",
     "__version__",
     "answer_turn",

@@ -52,6 +52,7 @@ __all__ = [
     "ZelinqaUnknownCompilationError",
     "ZelinqaUnknownConfigurationError",
     "ZelinqaUnknownSessionError",
+    "ZelinqaUsageError",
     "ZelinqaValidationError",
     "api_error_from_response",
     "parse_retry_after",
@@ -60,6 +61,17 @@ __all__ = [
 
 class ZelinqaError(Exception):
     """Base class of every SDK error."""
+
+
+class ZelinqaUsageError(ZelinqaError, ValueError):
+    """The SDK refused a call before sending anything.
+
+    Raised by the SDK's own checks: an answer without ``user_text`` where one
+    is required, a ``poll_interval`` that is not greater than zero, an empty API
+    key or identifier. It is also a ``ValueError``, so ``except ValueError``
+    keeps catching it. A request model that refuses a body raises
+    ``pydantic.ValidationError`` instead, also a ``ValueError``.
+    """
 
 
 class ZelinqaConnectionError(ZelinqaError):

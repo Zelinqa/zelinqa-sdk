@@ -445,8 +445,10 @@ with ZelinqaConfigurationClient() as studio:
 
 ## Errors
 
-Every exception derives from `ZelinqaError`. The business envelope `code` decides
-the type first; the HTTP status decides when the body is not a V1 envelope.
+Every exception the SDK raises derives from `ZelinqaError`, except the
+`pydantic.ValidationError` of a request body (see below). The business envelope
+`code` decides the type first; the HTTP status decides when the body is not a
+V1 envelope.
 
 | Raised | Status / code | Notable attributes |
 |---|---|---|
@@ -471,6 +473,21 @@ the type first; the HTTP status decides when the body is not a V1 envelope.
 | `ZelinqaAPIError` | anything else | base of all of the above |
 | `ZelinqaConnectionError` | network failure or timeout, after every retry | |
 | `ZelinqaCompilationTimeoutError` | `wait_for_compilation` ran out of time | `compilation_id`, `timeout` |
+| `ZelinqaUsageError` | refused by the SDK before any request: an answer without the text it needs, an unknown choice label, a `poll_interval` or `timeout` not greater than zero, an empty key or identifier | also a `ValueError` |
+
+Request bodies are checked by their pydantic models before they are sent. A
+malformed body — a wrong type, a missing required field, an unknown field or
+value, an empty value such as `attributes={}` — raises
+`pydantic.ValidationError`, which is also a `ValueError`. Lengths, numbers of
+items and numeric ranges are left to the API, which answers `422`
+(`ZelinqaValidationError`). `except ValueError` catches both local refusals:
+
+```python
+try:
+    decision = session.answer(reply)
+except ValueError as error:  # ZelinqaUsageError or pydantic.ValidationError
+    print("not sent:", error)
+```
 
 `ZelinqaAPIError` always carries `status_code`, `code`, `message`, `request_id`,
 `details` and `retry_after`. `str(error)` reads

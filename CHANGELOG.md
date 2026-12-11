@@ -90,6 +90,14 @@ Requests, errors and responses:
   `attributes={}`, an empty string or an empty `choice_ids` list.
   `state_version`, `expected_draft_revision` and `order_position` still cannot
   be negative. Response models are unchanged.
+- Python: the SDK's own checks raise the new `ZelinqaUsageError`, exported
+  from `zelinqa`, instead of a plain `ValueError`: an answer without the
+  `user_text` it needs or with a blank one, an unknown choice label, a
+  `poll_interval` or `timeout` not greater than zero, an empty API key,
+  idempotency key or identifier, an invalid `base_url`. It subclasses both
+  `ZelinqaError` and `ValueError`, so `except ValueError` keeps catching it,
+  and the messages are unchanged. A body refused by its request model still
+  raises `pydantic.ValidationError`, also a `ValueError`.
 - TypeScript: `timeoutMs` and the `signal` you pass now also cover reading the
   response body, not only waiting for the headers. A body that stalls ends
   the attempt once `timeoutMs` has elapsed, with `ZelinqaConnectionError`
@@ -110,16 +118,17 @@ Consistency between the Python and TypeScript SDKs:
 - Python: `DomainMetadata` is exported from the `zelinqa` package root, like
   the other models.
 - Python: `wait_for_compilation()` (sync and async) now rejects a
-  `poll_interval` of zero or NaN with a `ValueError` before any request, as
-  `waitForCompilation()` already rejects `pollIntervalMs: 0`. `poll_interval`
-  must be greater than zero.
+  `poll_interval` of zero or NaN with a `ZelinqaUsageError`, a `ValueError`,
+  before any request, as `waitForCompilation()` already rejects
+  `pollIntervalMs: 0`. `poll_interval` must be greater than zero.
 - TypeScript: `ZelinqaIdempotencyKeyReusedError.idempotencyKey` gives the
   reused key, read from `details.idempotency_key`, like `idempotency_key` in
   Python.
 - Python: `answer_turn()`, `Session.answer()` and `AsyncSession.answer()` now
-  reject a `user_text` made only of whitespace with a `ValueError`, for every
-  question type and before any request, as `answerTurn()` already does. A
-  choice question answered with labels only is unchanged.
+  reject a `user_text` made only of whitespace with a `ZelinqaUsageError`, a
+  `ValueError`, for every question type and before any request, as
+  `answerTurn()` already does. A choice question answered with labels only is
+  unchanged.
 - Both SDKs now refuse an empty `attributes` object (`{}`) before any request,
   wherever attributes are sent: session creation, `set_attributes()` /
   `setAttributes()`, and `client_updates.attributes` in `next()` and
