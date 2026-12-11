@@ -76,6 +76,10 @@ Consistency between the Python and TypeScript SDKs:
 - TypeScript: `ZelinqaIdempotencyKeyReusedError.idempotencyKey` gives the
   reused key, read from `details.idempotency_key`, like `idempotency_key` in
   Python.
+- Python: `answer_turn()`, `Session.answer()` and `AsyncSession.answer()` now
+  reject a `user_text` made only of whitespace with a `ValueError`, for every
+  question type and before any request, as `answerTurn()` already does. A
+  choice question answered with labels only is unchanged.
 
 Also:
 

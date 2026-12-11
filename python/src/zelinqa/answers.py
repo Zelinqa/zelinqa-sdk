@@ -56,6 +56,8 @@ def answer_turn(
         )
     if user_text is None and structured is None and outcome is None:
         raise ValueError("Provide an answer, choices, or an explicit outcome")
+    if user_text is not None and not user_text.strip():
+        raise ValueError("Empty answer: user_text must contain more than whitespace")
     return PreviousTurn(
         decision_id=pending.decision_id,
         question_id=candidate.question_id,

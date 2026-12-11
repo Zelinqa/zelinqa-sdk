@@ -176,6 +176,49 @@ def test_valid_answer_forms_are_preserved(kind, kwargs):
     assert turn.user_text == kwargs.get("user_text")
 
 
+@pytest.mark.parametrize(
+    "kind,kwargs",
+    [
+        ("single_choice", {"user_text": " "}),
+        ("multiple_choice", {"user_text": " \t\n"}),
+        ("semi_open", {"user_text": "   "}),
+        ("single_choice", {"choice_labels": ["Email"], "user_text": "  "}),
+        ("semi_open", {"choice_labels": ["Email"], "free_text": "Mail", "user_text": "\n"}),
+        ("single_choice", {"outcome": "refused", "user_text": " "}),
+        ("open", {"outcome": "asked_no_answer", "user_text": "\t"}),
+    ],
+)
+def test_blank_user_text_is_rejected_for_every_question_type(kind, kwargs):
+    with pytest.raises(ValueError, match="Empty answer"):
+        answer_turn(pending(kind), **kwargs)
+
+
+def test_sync_blank_answer_to_a_choice_question_sends_nothing():
+    state = copy.deepcopy(SESSION_NEUVE)
+    state["pending_decision"] = pending("single_choice", "single").model_dump()
+    state["versions"]["state_version"] = 7
+    recorder = Recorder(json_response(200, state))
+    with sync_client(recorder) as client:
+        session = client.resume_session(state["session_id"])
+        with pytest.raises(ValueError, match="Empty answer"):
+            session.answer("   ")
+    assert len(recorder.requests) == 1
+    assert session.state_version == 7
+
+
+async def test_async_blank_answer_to_a_choice_question_sends_nothing():
+    state = copy.deepcopy(SESSION_NEUVE)
+    state["pending_decision"] = pending("single_choice", "single").model_dump()
+    state["versions"]["state_version"] = 7
+    recorder = Recorder(json_response(200, state))
+    async with async_client(recorder) as client:
+        session = await client.resume_session(state["session_id"])
+        with pytest.raises(ValueError, match="Empty answer"):
+            await session.answer(" \t", choice_labels=["Email"])
+    assert len(recorder.requests) == 1
+    assert session.state_version == 7
+
+
 def test_selected_candidate_type_is_used():
     mixed = pending("open", None)
     closed = pending("single_choice", "single").candidates[0]
