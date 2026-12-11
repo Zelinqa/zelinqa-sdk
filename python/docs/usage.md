@@ -533,15 +533,24 @@ Retried, up to `max_retries` (default 2), with exponential backoff (0.5 s, 1 s,
 `502`, `503`, `504`, and the `idempotency_contention` envelope. `Retry-After`
 (seconds or HTTP date) and `details.retry_after_seconds` win over the backoff,
 clamped to 30 s. `GET` requests are retried the same way. `400`, `401`, `403`,
-`404`, `409`, `410` and `422` are never retried. `timeout` applies per attempt,
-so the worst case is roughly `timeout × (max_retries + 1)` plus the backoff.
-Opening a connection is bounded by 5 s, or by `timeout` when it is shorter, so
+`404`, `409`, `410` and `422` are never retried.
+
+A request whose connection the server closed before sending any response — as
+when it closes a pooled connection the client was about to reuse — is sent
+again once, at once, on a new connection. That extra attempt happens even with
+`max_retries=0` and does not count against `max_retries`; it is safe because a
+`GET` only reads and a mutation carries the same `Idempotency-Key` on every
+attempt.
+
+`timeout` applies per attempt, so the worst case is roughly
+`timeout × (max_retries + 2)` plus the backoff. Opening a connection is bounded by 5 s, or by `timeout` when it is shorter, so
 an unreachable host fails each attempt after 5 s instead of after `timeout`.
 
 A client reuses its connections: an idle one stays in the pool for 50 s, instead
 of httpx's default 5 s, so a conversation that calls the API every few seconds
-does not open a new connection, with a new TLS handshake, for each call. Keep
-one client for the life of your process rather than one per request.
+does not open a new connection, with a new TLS handshake, for each call. If the
+server closed it meanwhile, the extra attempt above sends the request again.
+Keep one client for the life of your process rather than one per request.
 
 ## Security
 

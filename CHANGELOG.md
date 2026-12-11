@@ -79,6 +79,13 @@ Requests, errors and responses:
   calls the API every few seconds reuses its connection instead of opening a
   new one, with a new TLS handshake, for each call. The pool sizes keep
   httpx's defaults: 100 connections, 20 of them idle.
+- Python: a request whose connection the server closed before sending any
+  response, as when it closes a pooled connection the client was about to
+  reuse, is sent again once, at once, on a new connection, instead of
+  failing with `ZelinqaConnectionError` when `max_retries=0` or waiting for
+  the backoff. This extra attempt does not count against `max_retries` and
+  happens at most once per call. It is safe because a `GET` only reads and
+  every mutation sends the same `Idempotency-Key` on each attempt.
 - Python: response models keep the fields a later API release adds instead of
   dropping them, as the TypeScript SDK already exposes them: read them in
   `model_extra`. `model_dump()` and `model_dump_json()` now include them.

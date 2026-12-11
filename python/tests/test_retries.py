@@ -408,3 +408,122 @@ async def test_async_client_errors_are_not_retried(slept: list[float]) -> None:
 
     assert len(handler.requests) == 1
     assert slept == []
+
+
+# ------------------------------------------- connection closed before a response
+
+
+def closed() -> httpx.RemoteProtocolError:
+    """What httpx raises when the server closed a connection before answering."""
+
+    return httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+
+def test_a_mutation_on_a_closed_connection_is_sent_again_once(slept: list[float]) -> None:
+    handler = Handler(closed(), ok())
+    state = call_create(handler, max_retries=0)
+
+    assert state.session_id == "ses_01J8Z"
+    assert len(handler.requests) == 2
+    assert len(handler.keys) == 1
+    assert slept == []
+
+
+def test_a_read_on_a_closed_connection_is_sent_again_once(slept: list[float]) -> None:
+    handler = Handler(closed(), ok(SESSION_NEUVE, 200))
+    state = call_get(handler, max_retries=0)
+
+    assert state.session_id == "ses_01J8Z"
+    assert len(handler.requests) == 2
+    assert slept == []
+
+
+def test_a_connection_closed_twice_is_not_sent_again_forever(slept: list[float]) -> None:
+    handler = Handler(closed())
+    with pytest.raises(ZelinqaConnectionError) as captured:
+        call_create(handler, max_retries=0)
+
+    assert len(handler.requests) == 2
+    assert slept == []
+    assert isinstance(captured.value.__cause__, httpx.RemoteProtocolError)
+
+
+def test_the_extra_attempt_does_not_count_against_max_retries(slept: list[float]) -> None:
+    handler = Handler(closed(), httpx.Response(500, json={"message": "boom"}))
+    with pytest.raises(ZelinqaServerError):
+        call_create(handler, max_retries=2)
+
+    assert len(handler.requests) == 4
+    assert slept == [0.5, 1.0]
+    assert len(handler.keys) == 1
+
+
+def test_a_closed_connection_is_retried_once_per_call(slept: list[float]) -> None:
+    handler = Handler(closed())
+    with pytest.raises(ZelinqaConnectionError):
+        call_create(handler, max_retries=2)
+
+    assert len(handler.requests) == 4
+    assert slept == [0.5, 1.0]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectError("refused"),
+        httpx.ReadTimeout("too slow"),
+        httpx.RemoteProtocolError("peer closed connection without sending complete message body"),
+    ],
+)
+def test_other_transport_errors_get_no_extra_attempt(error: Exception, slept: list[float]) -> None:
+    handler = Handler(error)
+    with pytest.raises(ZelinqaConnectionError):
+        call_create(handler, max_retries=0)
+
+    assert len(handler.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("request_", "expected"),
+    [
+        (http_module.Request(method="GET", path="/v1/sessions/ses_01J8Z"), True),
+        (
+            http_module.Request(
+                method="POST", path="/v1/sessions", json_body={}, idempotency_key="key-12345678"
+            ),
+            True,
+        ),
+        (http_module.Request(method="POST", path="/v1/sessions", json_body={}), False),
+    ],
+    ids=["get", "mutation-with-key", "mutation-without-key"],
+)
+def test_only_a_read_or_a_keyed_mutation_is_sent_again(
+    request_: http_module.Request, expected: bool
+) -> None:
+    assert http_module.closed_before_response(closed(), request_) is expected
+    assert http_module.closed_before_response(httpx.ConnectError("refused"), request_) is False
+
+
+async def test_async_client_sends_again_once_on_a_closed_connection(slept: list[float]) -> None:
+    handler = Handler(closed(), ok())
+    async with AsyncZelinqaClient(
+        API_KEY, base_url=BASE_URL, max_retries=0, transport=httpx.MockTransport(handler)
+    ) as instance:
+        state = await instance.create_session()
+
+    assert state.session_id == "ses_01J8Z"
+    assert len(handler.requests) == 2
+    assert len(handler.keys) == 1
+    assert slept == []
+
+
+async def test_async_client_does_not_send_again_forever(slept: list[float]) -> None:
+    handler = Handler(closed())
+    async with AsyncZelinqaClient(
+        API_KEY, base_url=BASE_URL, max_retries=1, transport=httpx.MockTransport(handler)
+    ) as instance:
+        with pytest.raises(ZelinqaConnectionError):
+            await instance.create_session()
+
+    assert len(handler.requests) == 3
+    assert slept == [0.5]

@@ -296,6 +296,26 @@ def _details_retry_after(payload: Any) -> float | None:
     return float(min(max(value, 0.0), MAX_RETRY_AFTER_SECONDS))
 
 
+#: How httpcore reports a server that closed the connection before answering.
+_CLOSED_BEFORE_RESPONSE = "Server disconnected without sending a response"
+
+
+def closed_before_response(error: Exception, request: Request) -> bool:
+    """True when ``request`` may be sent again at once on a new connection.
+
+    The server closed the connection before sending any response, as when it
+    closes a pooled connection the client was about to reuse. Sending again is
+    safe: a ``GET`` only reads, and a mutation carries the same
+    ``Idempotency-Key`` on every attempt.
+    """
+
+    return (
+        isinstance(error, httpx.RemoteProtocolError)
+        and _CLOSED_BEFORE_RESPONSE in str(error)
+        and (request.method == "GET" or request.idempotency_key is not None)
+    )
+
+
 def error_for(attempt: Attempt) -> ZelinqaAPIError:
     """Build the typed error of a failed attempt."""
 
@@ -365,7 +385,9 @@ class SyncExecutor(_Executor):
     def send(self, request: Request) -> Attempt:
         attempt: Attempt | None = None
         last_error: Exception | None = None
-        for attempt_index in range(self._max_retries + 1):
+        attempt_index = 0
+        reconnected = False
+        while True:
             attempt = None
             try:
                 response = self._http.request(
@@ -377,12 +399,17 @@ class SyncExecutor(_Executor):
                 )
             except httpx.TransportError as exc:
                 last_error = exc
+                if not reconnected and closed_before_response(exc, request):
+                    # Once per call, at once, outside max_retries.
+                    reconnected = True
+                    continue
             else:
                 attempt = read_attempt(response)
             delay = self._next_delay(attempt, attempt_index)
             if delay is None:
                 break
             time.sleep(delay)
+            attempt_index += 1
         if attempt is None:
             raise ZelinqaConnectionError("unable to reach the Zelinqa API") from last_error
         if not attempt.is_success:
@@ -417,7 +444,9 @@ class AsyncExecutor(_Executor):
     async def send(self, request: Request) -> Attempt:
         attempt: Attempt | None = None
         last_error: Exception | None = None
-        for attempt_index in range(self._max_retries + 1):
+        attempt_index = 0
+        reconnected = False
+        while True:
             attempt = None
             try:
                 response = await self._http.request(
@@ -429,12 +458,17 @@ class AsyncExecutor(_Executor):
                 )
             except httpx.TransportError as exc:
                 last_error = exc
+                if not reconnected and closed_before_response(exc, request):
+                    # Once per call, at once, outside max_retries.
+                    reconnected = True
+                    continue
             else:
                 attempt = read_attempt(response)
             delay = self._next_delay(attempt, attempt_index)
             if delay is None:
                 break
             await asyncio.sleep(delay)
+            attempt_index += 1
         if attempt is None:
             raise ZelinqaConnectionError("unable to reach the Zelinqa API") from last_error
         if not attempt.is_success:
