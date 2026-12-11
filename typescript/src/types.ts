@@ -122,7 +122,8 @@ export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promi
 export interface ZelinqaClientOptions {
   /**
    * Zelinqa integration key. When omitted, the `ZELINQA_API_KEY` environment
-   * variable is read where the runtime exposes `process.env`.
+   * variable is read where the runtime exposes `process.env`; the
+   * configuration client reads `ZELINQA_CONFIGURATION_API_KEY` first.
    */
   readonly apiKey?: string;
   /** Absolute HTTP(S) origin. Defaults to `https://api.zelinqa.ai`. */

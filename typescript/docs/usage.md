@@ -62,7 +62,7 @@ Constructor options (both clients):
 
 | Option | Default | Meaning |
 |---|---|---|
-| `apiKey` | `ZELINQA_API_KEY` | read from `process.env` when omitted, where the runtime has one |
+| `apiKey` | `ZELINQA_API_KEY` | read from `process.env` when omitted, where the runtime has one; the configuration client reads `ZELINQA_CONFIGURATION_API_KEY` first |
 | `baseUrl` | `https://api.zelinqa.ai` | absolute HTTP(S) origin, no credentials, query or fragment |
 | `timeoutMs` | `30000` | per-attempt timeout |
 | `maxRetries` | `2` | retries after the first attempt |

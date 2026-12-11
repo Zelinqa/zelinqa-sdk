@@ -1,9 +1,11 @@
 /**
  * Both clients read `ZELINQA_API_KEY` from the environment when `apiKey` is
  * omitted, through a lookup that never throws: a runtime without `process`, or
- * one that refuses access to the environment, behaves as if it were unset.
+ * one that refuses access to the environment, behaves as if it were unset. The
+ * configuration client reads `ZELINQA_CONFIGURATION_API_KEY` first, as the
+ * Python configuration client does.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ZelinqaClient, ZelinqaConfigurationClient } from "../src/index.js";
 import {
@@ -16,7 +18,14 @@ import {
 } from "./helpers.js";
 
 const ENV_KEY = "key_from_the_environment";
-const MISSING_KEY = /pass apiKey or set ZELINQA_API_KEY/;
+const CONFIGURATION_ENV_KEY = "configuration_key_from_the_environment";
+const MISSING_KEY = /pass apiKey or set (ZELINQA_CONFIGURATION_API_KEY or )?ZELINQA_API_KEY$/;
+
+beforeEach(() => {
+  // The developer's shell must not leak into these tests.
+  vi.stubEnv("ZELINQA_API_KEY", undefined);
+  vi.stubEnv("ZELINQA_CONFIGURATION_API_KEY", undefined);
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -101,5 +110,59 @@ describe.each([
       },
     };
     expect(() => withProcess(denied, () => create({ fetch: vi.fn() }))).toThrow(MISSING_KEY);
+  });
+});
+
+describe("ZelinqaConfigurationClient configuration key", () => {
+  async function authorization(env: Readonly<Record<string, string | undefined>>) {
+    for (const [name, value] of Object.entries(env)) {
+      vi.stubEnv(name, value);
+    }
+    const recorder = sessionFetch();
+    vi.stubGlobal("fetch", recorder.fetch);
+    await new ZelinqaConfigurationClient().getCompilation("cmp_01J8Z");
+    return at(recorder.requests, 0).headers.Authorization;
+  }
+
+  it("reads ZELINQA_CONFIGURATION_API_KEY before ZELINQA_API_KEY", async () => {
+    await expect(
+      authorization({
+        ZELINQA_API_KEY: ENV_KEY,
+        ZELINQA_CONFIGURATION_API_KEY: CONFIGURATION_ENV_KEY,
+      }),
+    ).resolves.toBe(`Bearer ${CONFIGURATION_ENV_KEY}`);
+  });
+
+  it("reads ZELINQA_CONFIGURATION_API_KEY alone", async () => {
+    await expect(
+      authorization({ ZELINQA_CONFIGURATION_API_KEY: CONFIGURATION_ENV_KEY }),
+    ).resolves.toBe(`Bearer ${CONFIGURATION_ENV_KEY}`);
+  });
+
+  it.each([undefined, "  "])(
+    "falls back to ZELINQA_API_KEY when the configuration key is %j",
+    async (configurationKey) => {
+      await expect(
+        authorization({
+          ZELINQA_API_KEY: ENV_KEY,
+          ZELINQA_CONFIGURATION_API_KEY: configurationKey,
+        }),
+      ).resolves.toBe(`Bearer ${ENV_KEY}`);
+    },
+  );
+
+  it("names both variables when neither is set", () => {
+    expect(() => new ZelinqaConfigurationClient()).toThrow(
+      new TypeError(
+        "An API key is required: pass apiKey or set ZELINQA_CONFIGURATION_API_KEY or ZELINQA_API_KEY",
+      ),
+    );
+  });
+
+  it("is never read by the runtime client", () => {
+    vi.stubEnv("ZELINQA_CONFIGURATION_API_KEY", CONFIGURATION_ENV_KEY);
+    expect(() => new ZelinqaClient()).toThrow(
+      new TypeError("An API key is required: pass apiKey or set ZELINQA_API_KEY"),
+    );
   });
 });

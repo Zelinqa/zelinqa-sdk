@@ -109,6 +109,11 @@ Requests, errors and responses:
   The lookup never throws: where `process` is undefined, or the environment
   cannot be read, the variable counts as unset and the constructor asks for a
   key. An explicit `apiKey` always wins, and a blank one is still refused.
+- TypeScript: `new ZelinqaConfigurationClient()` reads
+  `ZELINQA_CONFIGURATION_API_KEY` first, then `ZELINQA_API_KEY`, as the Python
+  configuration client does. A blank variable counts as unset, and the error
+  for a missing key names both variables. `ZelinqaClient` still reads only
+  `ZELINQA_API_KEY`.
 - READMEs: a five-line quickstart (client, session, first question, reply)
   now comes before the complete console example, in Python and TypeScript.
   Both are executed by the test suites.

@@ -9,7 +9,12 @@
  */
 
 import { ZelinqaCompilationTimeoutError } from "./errors.js";
-import { encodePathSegment, HttpTransport } from "./http.js";
+import {
+  API_KEY_ENV,
+  CONFIGURATION_API_KEY_ENV,
+  encodePathSegment,
+  HttpTransport,
+} from "./http.js";
 import type {
   CompilationStatus,
   ConfigurationAuditPage,
@@ -72,9 +77,12 @@ function sleep(milliseconds: number, signal: AbortSignal | undefined): Promise<v
 export class ZelinqaConfigurationClient {
   readonly #http: HttpTransport;
 
-  /** `apiKey` defaults to the `ZELINQA_API_KEY` environment variable. */
+  /**
+   * `apiKey` defaults to the `ZELINQA_CONFIGURATION_API_KEY` environment
+   * variable, then to `ZELINQA_API_KEY`.
+   */
   public constructor(options: ZelinqaClientOptions = {}) {
-    this.#http = new HttpTransport(options);
+    this.#http = new HttpTransport(options, [CONFIGURATION_API_KEY_ENV, API_KEY_ENV]);
   }
 
   public get baseUrl(): string {

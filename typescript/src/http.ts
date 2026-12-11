@@ -23,6 +23,8 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_RETRIES = 2;
 /** Environment variable read when `apiKey` is omitted. */
 export const API_KEY_ENV = "ZELINQA_API_KEY";
+/** Read before `ZELINQA_API_KEY` by the configuration client, as in Python. */
+export const CONFIGURATION_API_KEY_ENV = "ZELINQA_CONFIGURATION_API_KEY";
 export const USER_AGENT = `zelinqa-typescript/${VERSION}`;
 
 const RETRIABLE_STATUS_CODES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
@@ -75,6 +77,17 @@ function readEnv(name: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The first of `names` set to a non-blank value, or `undefined`. */
+function readFirstEnv(names: readonly string[]): string | undefined {
+  for (const name of names) {
+    const value = readEnv(name);
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 function validateBaseUrl(rawBaseUrl: string): string {
@@ -246,10 +259,17 @@ export class HttpTransport {
   readonly #maxRetries: number;
   readonly #fetch: Fetch;
 
-  public constructor(options: ZelinqaClientOptions = {}) {
-    const apiKey = options.apiKey ?? readEnv(API_KEY_ENV);
+  /**
+   * `apiKeyEnv` lists the environment variables read, in order, when
+   * `options.apiKey` is omitted; a blank one counts as unset.
+   */
+  public constructor(
+    options: ZelinqaClientOptions = {},
+    apiKeyEnv: readonly string[] = [API_KEY_ENV],
+  ) {
+    const apiKey = options.apiKey ?? readFirstEnv(apiKeyEnv);
     if (apiKey === undefined) {
-      throw new TypeError(`An API key is required: pass apiKey or set ${API_KEY_ENV}`);
+      throw new TypeError(`An API key is required: pass apiKey or set ${apiKeyEnv.join(" or ")}`);
     }
     if (typeof apiKey !== "string" || apiKey.trim() === "") {
       throw new TypeError("apiKey must not be empty");
