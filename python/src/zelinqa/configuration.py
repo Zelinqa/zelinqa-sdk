@@ -147,8 +147,8 @@ def _timeout_error(compilation_id: str, timeout: float) -> ZelinqaCompilationTim
 
 
 def _validate_polling(poll_interval: float, timeout: float) -> None:
-    if poll_interval < 0:
-        raise ValueError("poll_interval must be zero or greater")
+    if not poll_interval > 0:
+        raise ValueError("poll_interval must be greater than zero")
     if timeout <= 0:
         raise ValueError("timeout must be greater than zero")
 

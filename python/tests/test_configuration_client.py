@@ -732,7 +732,7 @@ def test_wait_for_compilation_polls_until_success() -> None:
         json_response(200, COMPILATION_DONE),
     )
     with sync_client(recorder) as client:
-        status = client.wait_for_compilation("cmp_01K2QF", poll_interval=0, timeout=5)
+        status = client.wait_for_compilation("cmp_01K2QF", poll_interval=0.001, timeout=5)
 
     assert status.status == "succeeded"
     assert status.configuration_version == "cfg_00014"
@@ -742,7 +742,7 @@ def test_wait_for_compilation_polls_until_success() -> None:
 def test_wait_for_compilation_returns_a_failure_without_raising() -> None:
     recorder = Recorder(json_response(200, COMPILATION_FAILED))
     with sync_client(recorder) as client:
-        status = client.wait_for_compilation("cmp_01K2QG", poll_interval=0, timeout=5)
+        status = client.wait_for_compilation("cmp_01K2QG", poll_interval=0.001, timeout=5)
 
     assert status.status == "failed"
     assert status.error is not None
@@ -767,6 +767,27 @@ def test_wait_for_compilation_validates_its_arguments() -> None:
             client.wait_for_compilation("cmp", poll_interval=-1)
         with pytest.raises(ValueError, match="timeout"):
             client.wait_for_compilation("cmp", timeout=0)
+    assert recorder.requests == []
+
+
+@pytest.mark.parametrize("poll_interval", [0, 0.0, float("nan")])
+def test_wait_for_compilation_requires_a_positive_poll_interval(poll_interval: float) -> None:
+    recorder = Recorder(json_response(200, COMPILATION_DONE))
+    with sync_client(recorder) as client:
+        with pytest.raises(ValueError, match="poll_interval must be greater than zero"):
+            client.wait_for_compilation("cmp_01K2QF", poll_interval=poll_interval)
+    assert recorder.requests == []
+
+
+@pytest.mark.parametrize("poll_interval", [0, -1])
+async def test_async_wait_for_compilation_requires_a_positive_poll_interval(
+    poll_interval: float,
+) -> None:
+    recorder = Recorder(json_response(200, COMPILATION_DONE))
+    async with async_client(recorder) as client:
+        with pytest.raises(ValueError, match="poll_interval must be greater than zero"):
+            await client.wait_for_compilation("cmp_01K2QF", poll_interval=poll_interval)
+    assert recorder.requests == []
 
 
 async def test_async_wait_for_compilation() -> None:
@@ -775,7 +796,7 @@ async def test_async_wait_for_compilation() -> None:
         json_response(200, COMPILATION_DONE),
     )
     async with async_client(recorder) as client:
-        status = await client.wait_for_compilation("cmp_01K2QF", poll_interval=0, timeout=5)
+        status = await client.wait_for_compilation("cmp_01K2QF", poll_interval=0.001, timeout=5)
     assert status.status == "succeeded"
     assert len(recorder.requests) == 2
 
