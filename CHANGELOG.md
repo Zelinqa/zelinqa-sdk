@@ -77,8 +77,9 @@ Consistency between the Python and TypeScript SDKs:
 - Python: `DomainMetadata` is exported from the `zelinqa` package root, like
   the other models.
 - Python: `wait_for_compilation()` (sync and async) now rejects a
-  `poll_interval` of zero or NaN with a `ValueError` before any request, as `waitForCompilation()` already rejects
-  `pollIntervalMs: 0`. `poll_interval` must be greater than zero.
+  `poll_interval` of zero or NaN with a `ValueError` before any request, as
+  `waitForCompilation()` already rejects `pollIntervalMs: 0`. `poll_interval`
+  must be greater than zero.
 - TypeScript: `ZelinqaIdempotencyKeyReusedError.idempotencyKey` gives the
   reused key, read from `details.idempotency_key`, like `idempotency_key` in
   Python.
