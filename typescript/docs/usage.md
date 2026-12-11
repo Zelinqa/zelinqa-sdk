@@ -38,6 +38,12 @@ keeps the key in a private field, writes it to exactly one place — the
 `Authorization` header — and never puts it in an error, a message, a stack trace
 or the output of `toString()`.
 
+Both clients refuse to run in a browser: where `window` and `document` both
+exist, the constructor throws an `Error` that explains why. Pass
+`dangerouslyAllowBrowser: true` only for a key you accept to expose, such as one
+the user typed in, or in a test environment that simulates a browser (jsdom,
+happy-dom).
+
 Use separate keys with least-privilege scopes: `runtime` for conversations,
 `configuration:read` / `configuration:write` / `configuration:publish` for
 management. Zelinqa Studio shows a raw key only once.
@@ -67,6 +73,7 @@ Constructor options (both clients):
 | `timeoutMs` | `30000` | per-attempt timeout |
 | `maxRetries` | `2` | retries after the first attempt |
 | `fetch` | global `fetch` | inject your own for tests or exotic runtimes |
+| `dangerouslyAllowBrowser` | `false` | let the client run in a browser, where every visitor can read the key |
 
 Every method takes an optional `{ idempotencyKey?, signal? }` as its last
 argument.

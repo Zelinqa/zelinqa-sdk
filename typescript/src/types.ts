@@ -134,6 +134,13 @@ export interface ZelinqaClientOptions {
   readonly maxRetries?: number;
   /** Fetch implementation. Defaults to the global `fetch`. */
   readonly fetch?: Fetch;
+  /**
+   * Lets the client run in a browser, where every visitor can read the API
+   * key. Defaults to `false`: the constructor throws where `window` and
+   * `document` both exist. Set it only for a key you accept to expose, such as
+   * one the user typed in, or in a test environment that simulates a browser.
+   */
+  readonly dangerouslyAllowBrowser?: boolean;
 }
 
 /** Per-call options accepted by every client method. */

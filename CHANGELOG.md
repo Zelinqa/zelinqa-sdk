@@ -114,6 +114,12 @@ Requests, errors and responses:
   configuration client does. A blank variable counts as unset, and the error
   for a missing key names both variables. `ZelinqaClient` still reads only
   `ZELINQA_API_KEY`.
+- TypeScript: `ZelinqaClient` and `ZelinqaConfigurationClient` refuse to run
+  in a browser, where every visitor could read the API key: where `window` and
+  `document` both exist, the constructor throws an `Error` that explains why.
+  The new `dangerouslyAllowBrowser: true` option lets them run anyway, for a
+  key you accept to expose or a test environment that simulates a browser.
+  Server runtimes such as Node.js, which define no `document`, are unaffected.
 - READMEs: a five-line quickstart (client, session, first question, reply)
   now comes before the complete console example, in Python and TypeScript.
   Both are executed by the test suites.

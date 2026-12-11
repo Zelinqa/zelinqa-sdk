@@ -79,6 +79,18 @@ function readEnv(name: string): string | undefined {
   }
 }
 
+/** Thrown when a client is built in a browser without `dangerouslyAllowBrowser`. */
+const BROWSER_REFUSED_MESSAGE =
+  "The Zelinqa SDK refuses to run in a browser: every visitor could read your API key " +
+  "in the page. Call Zelinqa from your backend instead, or pass " +
+  "dangerouslyAllowBrowser: true if you accept that the key is exposed.";
+
+/** True where both `window` and `document` exist, as in a browser page. */
+function runsInBrowser(): boolean {
+  const runtime = globalThis as { window?: unknown; document?: unknown };
+  return typeof runtime.window !== "undefined" && typeof runtime.document !== "undefined";
+}
+
 /** The first of `names` set to a non-blank value, or `undefined`. */
 function readFirstEnv(names: readonly string[]): string | undefined {
   for (const name of names) {
@@ -267,6 +279,10 @@ export class HttpTransport {
     options: ZelinqaClientOptions = {},
     apiKeyEnv: readonly string[] = [API_KEY_ENV],
   ) {
+    // Checked first: in a browser, the key itself is the problem.
+    if (options.dangerouslyAllowBrowser !== true && runsInBrowser()) {
+      throw new Error(BROWSER_REFUSED_MESSAGE);
+    }
     const apiKey = options.apiKey ?? readFirstEnv(apiKeyEnv);
     if (apiKey === undefined) {
       throw new TypeError(`An API key is required: pass apiKey or set ${apiKeyEnv.join(" or ")}`);
