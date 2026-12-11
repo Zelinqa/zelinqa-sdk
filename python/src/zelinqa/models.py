@@ -5,8 +5,9 @@ name. Enumerations are exposed as ``Literal`` type aliases.
 
 Request models are strict (``extra="forbid"``) and carry the contract bounds so
 a mistake is caught before the network call. Response models are forward
-compatible (``extra="ignore"``) and deliberately carry no length or range
+compatible (``extra="allow"``) and deliberately carry no length or range
 bounds: a future server field must never turn a valid response into an error.
+Such a field is kept in ``model_extra`` and included by ``model_dump()``.
 
 Enumerations that only the server emits are open: their alias is
 ``Literal[<documented values>] | str``, so a value added by a later API release
@@ -21,7 +22,16 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Any, Literal, TypeAlias
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Discriminator,
+    Field,
+    SerializerFunctionWrapHandler,
+    Tag,
+    WrapSerializer,
+    model_validator,
+)
 
 # --------------------------------------------------------------------- enums
 #
@@ -166,9 +176,13 @@ class ZelinqaRequestModel(BaseModel):
 
 
 class ZelinqaResponseModel(BaseModel):
-    """Base class of every response model: forward compatible."""
+    """Base class of every response model: forward compatible.
 
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+    A field added by a later API release is kept: it is readable in
+    ``model_extra`` and included by ``model_dump()``.
+    """
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
 
 
 # ------------------------------------------------------------------ sessions
@@ -645,11 +659,21 @@ def _choice_kind(value: Any) -> str:
     return "read" if isinstance(value, ConfiguredChoice) else "input"
 
 
+def _documented_choice_fields(
+    choice: ConfiguredChoice, handler: SerializerFunctionWrapHandler
+) -> Any:
+    """Drop the fields a later API release added: change schemas refuse them."""
+
+    dumped = handler(choice)
+    return {key: value for key, value in dumped.items() if key in ConfiguredChoice.model_fields}
+
+
 #: A choice of a ``question`` change. A mapping is validated as a bounded
 #: :class:`ConfiguredChoiceInput`; a :class:`ConfiguredChoice` read from the
-#: configuration is sent back as is.
+#: configuration is sent back as is, with its documented fields only.
 _ChoiceInput: TypeAlias = Annotated[
-    Annotated[ConfiguredChoiceInput, Tag("input")] | Annotated[ConfiguredChoice, Tag("read")],
+    Annotated[ConfiguredChoiceInput, Tag("input")]
+    | Annotated[ConfiguredChoice, Tag("read"), WrapSerializer(_documented_choice_fields)],
     Discriminator(_choice_kind),
 ]
 

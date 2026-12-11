@@ -195,6 +195,8 @@ async with AsyncZelinqaClient() as client:
 - `stop_reason`, `warnings`, `degraded_reasons` and the other enumerations the
   server emits accept values added by later API releases as plain strings: keep a
   default branch for values you do not know.
+- A field added to a response by a later API release is kept: read it in
+  `model_extra`. `model_dump()` includes it.
 - `degraded` / `degraded_reasons` say the turn was understood in reduced mode —
   typically because no `user_text` was provided.
 

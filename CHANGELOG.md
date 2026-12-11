@@ -75,6 +75,12 @@ Requests, errors and responses:
   `timeout` when it is shorter. `timeout` keeps its meaning for each read,
   write and wait for a pooled connection, so an unreachable host no longer
   holds each attempt for the full 30 seconds.
+- Python: response models keep the fields a later API release adds instead of
+  dropping them, as the TypeScript SDK already exposes them: read them in
+  `model_extra`. `model_dump()` and `model_dump_json()` now include them.
+  Request models still refuse unknown fields, and a `ConfiguredChoice` read
+  from the configuration and sent back in a change still sends only its
+  documented fields.
 
 Consistency between the Python and TypeScript SDKs:
 

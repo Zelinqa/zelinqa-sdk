@@ -406,12 +406,14 @@ def test_get_session_parses_a_pending_decision() -> None:
     assert state.targets["annual_budget"].value == 2500
 
 
-def test_response_parsing_ignores_unknown_fields() -> None:
+def test_response_parsing_keeps_unknown_fields() -> None:
     payload = copy.deepcopy(SESSION_NEUVE)
     payload["a_field_from_a_future_version"] = {"anything": True}
     recorder = Recorder(json_response(200, payload))
     with sync_client(recorder) as client:
-        assert client.get_session("ses_01J8Z").session_id == "ses_01J8Z"
+        state = client.get_session("ses_01J8Z")
+    assert state.session_id == "ses_01J8Z"
+    assert state.model_extra == {"a_field_from_a_future_version": {"anything": True}}
 
 
 def test_server_enumerations_accept_values_from_a_later_release() -> None:
