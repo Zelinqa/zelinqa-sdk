@@ -317,6 +317,28 @@ describe("ZelinqaConfigurationClient.applyChanges", () => {
     );
   });
 
+  it("reads and sends whether an attribute's linked question is required", async () => {
+    const withAttributes = sharedExample("ConfigurationAvecAttributs");
+    const read = recordFetch([() => jsonResponse(withAttributes)]);
+    const configuration = await client(read.fetch).getConfiguration({ state: "draft" });
+    expect(at(configuration.attributes ?? [], 0).required).toBe(true);
+
+    const recorder = recordFetch([() => jsonResponse(CHANGES_RESPONSE)]);
+    const body: ConfigurationChangesRequest = {
+      changes: [
+        {
+          entity: "attribute",
+          operation: "update",
+          attribute: { id: "customer_type", required: false },
+        },
+      ],
+    };
+    await client(recorder.fetch).applyChanges(body);
+    expect(parseBody(at(recorder.requests, 0))).toEqual(
+      requestExample("/v1/configuration/changes", "post", "question_de_tri_facultative"),
+    );
+  });
+
   it("creates elements without ids and exposes the generated ones", async () => {
     const recorder = recordFetch([() => jsonResponse(CHANGES_RESPONSE)]);
     // Type-checked: `id` is optional on every created element and choice.

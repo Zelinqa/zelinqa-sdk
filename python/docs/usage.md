@@ -436,6 +436,8 @@ with ZelinqaConfigurationClient() as studio:
 - An attribute with typed values receives its linked question at publication.
   `question_id=None` in an update detaches the linked question and keeps its
   labels as typed values; deleting an attribute removes it from every question.
+- `required=False` stops asking the linked question first and lets the goal be
+  reached without it (`True` by default). It needs a linked question.
 - `attribute_values` on a question replaces its sorting for the listed attributes
   only; an empty list asks it in all cases for that attribute. On a dimension
   (a sub-goal), it reserves the dimension for those values.

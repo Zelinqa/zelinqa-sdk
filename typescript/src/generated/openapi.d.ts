@@ -160,7 +160,8 @@ export interface paths {
          *     information de réussite. La version publiée emporte les attributs et
          *     le rangement des questions : une question rangée n'est posée qu'aux
          *     visiteurs concernés, et la question reliée à un attribut est posée en
-         *     premier.
+         *     premier, sauf si l'attribut porte `required: false` et qu'une autre
+         *     question compte encore pour l'objectif (voir `ConfiguredAttribute`).
          *
          *     Suivre l'avancement avec
          *     `GET /v1/configuration/compilations/{compilation_id}`.
@@ -427,11 +428,20 @@ export interface components {
          *       même lot. Un choix renommé met à jour les rangements ; un choix
          *       supprimé disparaît des rangements.
          *     - `values` (2 à 20) seulement sans question reliée.
+         *     - `required` décide si la question reliée est indispensable (voir
+         *       `ConfiguredAttribute`). Absent à la création, il vaut `true` ; absent
+         *       d'une mise à jour, il ne change pas. `false` n'est accepté qu'avec
+         *       une question reliée (`attribute_required_without_question` sinon).
          *     - Passer `question_id: null` sans `values` détache la question en
          *       gardant ses libellés comme valeurs. Supprimer la question reliée a le
          *       même effet. Son information de réussite reste en place ; un
-         *       avertissement le signale.
+         *       avertissement le signale. `required` revient alors à `true`.
          *     - Supprimer un attribut retire son rangement de toutes les questions.
+         *     - Si l'attribut portait `required: false`, détacher sa question ou
+         *       supprimer l'attribut retire l'information de réussite de cette
+         *       question, sauf si le même lot met explicitement à jour cette
+         *       information (`success_information`, `update`) : elle est alors
+         *       gardée, et la question reste indispensable.
          */
         AttributeChange: {
             attribute: {
@@ -443,6 +453,11 @@ export interface components {
                 id?: string;
                 name?: string;
                 question_id?: string | null;
+                /**
+                 * @description Question reliée indispensable. Absent : `true` à la création,
+                 *     inchangé à la mise à jour.
+                 */
+                required?: boolean;
                 values?: components["schemas"]["AttributeValue"][];
             };
             /**
@@ -467,6 +482,8 @@ export interface components {
          *     visiteur dont la valeur est connue, la question n'est posée que si l'une
          *     de ses valeurs figure dans la liste ; tant que sa valeur est inconnue, la
          *     question attend. Avec plusieurs attributs, tous doivent correspondre.
+         *     Une question qui attend la valeur d'un attribut `required: false` ne
+         *     compte pas pour l'objectif tant que cette valeur manque.
          *
          *     Sur une dimension, les valeurs auxquelles elle est réservée : voir
          *     `Dimension`.
@@ -677,7 +694,8 @@ export interface components {
              *     `attribute_question_inactive`,
              *     `attribute_question_information_required`,
              *     `attribute_choice_values_duplicated`,
-             *     `attribute_assignment_emptied`, `attribute_without_question`.
+             *     `attribute_assignment_emptied`, `attribute_without_question`,
+             *     `attribute_required_without_question`.
              *
              *     Un client doit afficher `message` et ne jamais présumer qu'il
              *     connaît tous les codes.
@@ -726,12 +744,25 @@ export interface components {
          *     choix de la question reliée (`question_id`), ou une liste saisie à la
          *     main tant que cette question n'existe pas.
          *
-         *     La question reliée est indispensable : à l'enregistrement, Zelinqa lui
-         *     crée l'information de réussite qui lui manque ; elle reste active et son
-         *     information ne se supprime pas tant qu'elle est reliée. Elle ne se range
-         *     jamais dans son propre attribut, et deux attributs ne peuvent pas
-         *     s'attendre en boucle (la question reliée de l'une rangée dans l'autre et
-         *     inversement).
+         *     La question reliée porte toujours une information de réussite : sa
+         *     réponse donne la valeur de l'attribut. À l'enregistrement, Zelinqa lui
+         *     crée celle qui lui manque ; elle reste active et son information ne se
+         *     supprime pas tant qu'elle est reliée. Elle ne se range jamais dans son
+         *     propre attribut, et deux attributs ne peuvent pas s'attendre en boucle
+         *     (la question reliée de l'une rangée dans l'autre et inversement).
+         *
+         *     Par défaut (`required: true`), la question reliée est indispensable :
+         *     posée en premier, et son information est nécessaire à l'objectif. Avec
+         *     `required: false`, elle n'est plus posée en premier : Zelinqa la pose
+         *     quand elle est utile. Si le visiteur y répond, l'attribut prend sa
+         *     valeur et les questions rangées sous cette valeur peuvent être posées.
+         *     Sinon, la conversation continue avec les seules questions posées à tous
+         *     pour cet attribut, et peut atteindre l'objectif. S'il n'en reste aucune
+         *     qui compte, la question reliée redevient indispensable : un objectif où
+         *     rien ne compte n'est jamais atteint. Tant que la valeur
+         *     reste inconnue, les questions rangées sous ses valeurs ne comptent pas
+         *     pour l'objectif ; quand elle arrive, celles qui concernent le visiteur
+         *     comptent, et la progression peut alors baisser.
          *
          *     Un attribut sans question reliée (`question_id: null`) reçoit la sienne à
          *     la publication : voir `POST /v1/configuration/publish`.
@@ -742,6 +773,13 @@ export interface components {
             name: string;
             /** @description Question à choix dont les libellés sont les valeurs, `null` pour des valeurs saisies. */
             question_id: string | null;
+            /**
+             * @description La question reliée est indispensable : posée en premier, et son
+             *     information nécessaire à l'objectif. Toujours renvoyé, `true` par
+             *     défaut. `false` seulement avec une question reliée ; détacher ou
+             *     supprimer celle-ci le remet à `true`.
+             */
+            required: boolean;
             /** @description Valeurs effectives, dans l'ordre des choix de la question reliée ou de la saisie. */
             values: components["schemas"]["AttributeValue"][];
         };
@@ -943,6 +981,9 @@ export interface components {
              *     réservée (`attribute_values`) à des valeurs différentes de celle, connue,
              *     du visiteur. Elle ne compte alors plus dans l'objectif atteint ; une
              *     question qu'elle contient reste posée selon son propre rangement.
+             *     C'est aussi le cas, tant que la valeur manque, d'une dimension dont
+             *     toutes les questions attendent un attribut `required: false` : elle
+             *     revient dès que la valeur du visiteur est connue.
              * @enum {string}
              */
             effective_status: "not_started" | "in_progress" | "covered" | "blocked" | "excluded";
@@ -1245,7 +1286,10 @@ export interface components {
             coverage: number;
             /**
              * @description `data` désigne une information de réussite : une donnée concrète dont la
-             *     collecte permet de déclarer l'objectif atteint.
+             *     collecte permet de déclarer l'objectif atteint. Seule exception :
+             *     l'information de la question reliée à un attribut `required: false`
+             *     donne la valeur de l'attribut, mais l'objectif peut être atteint
+             *     sans elle.
              *
              *     `exploration` est la cible interne d'une question qui n'est reliée à
              *     aucune information de réussite. Elle mesure ce que la conversation a déjà
@@ -1534,10 +1578,12 @@ export interface components {
             free_text?: string;
         };
         /**
-         * @description Une information de réussite est obligatoire par définition : aucun champ
-         *     `required` n'est exposé. Son rattachement à une dimension est dérivé de sa
-         *     question principale, et elle ne peut pas dépendre uniquement d'un
-         *     dimension `optional`.
+         * @description Une information de réussite est obligatoire par définition : elle ne
+         *     porte aucun champ `required`. Seule exception, réglée sur l'attribut :
+         *     l'information de la question reliée à un attribut `required: false`
+         *     n'est plus nécessaire à l'objectif (voir `ConfiguredAttribute`). Son
+         *     rattachement à une dimension est dérivé de sa question principale, et
+         *     elle ne peut pas dépendre uniquement d'un dimension `optional`.
          */
         SuccessInformation: {
             id: string;

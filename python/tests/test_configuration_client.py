@@ -811,3 +811,66 @@ async def test_async_wait_for_compilation_times_out() -> None:
     async with async_client(recorder) as client:
         with pytest.raises(ZelinqaCompilationTimeoutError):
             await client.wait_for_compilation("cmp_01K2QF", poll_interval=0.01, timeout=0.05)
+
+
+def test_get_configuration_reads_whether_the_linked_question_is_required() -> None:
+    example = shared_example("ConfigurationAvecAttributs")
+    recorder = Recorder(json_response(200, example))
+    with sync_client(recorder) as client:
+        configuration = client.get_configuration(state="draft")
+    assert configuration.attributes is not None
+    assert configuration.attributes[0].required is example["attributes"][0]["required"]
+
+    # A configuration read from an API release without the field keeps the default.
+    older = copy.deepcopy(example)
+    del older["attributes"][0]["required"]
+    recorder = Recorder(json_response(200, older))
+    with sync_client(recorder) as client:
+        configuration = client.get_configuration(state="draft")
+    assert configuration.attributes is not None
+    assert configuration.attributes[0].required is True
+
+
+def test_apply_changes_sends_the_documented_optional_linked_question() -> None:
+    example = request_example("/v1/configuration/changes", "post", "question_de_tri_facultative")
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(
+            [
+                AttributeChange(
+                    operation="update",
+                    attribute=AttributePatch(id="customer_type", required=False),
+                )
+            ]
+        )
+    assert recorder.body() == example
+    assert example["changes"][0]["attribute"]["required"] is False
+
+
+def test_apply_changes_leaves_required_out_when_unset() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        client.apply_changes(
+            [
+                AttributeChange(
+                    operation="update", attribute=AttributePatch(id="customer_type", name="Type")
+                )
+            ]
+        )
+    assert "required" not in recorder.body()["changes"][0]["attribute"]
+
+
+def test_apply_changes_rejects_a_required_that_is_not_a_boolean() -> None:
+    recorder = Recorder(json_response(200, CHANGES_APPLIED))
+    with sync_client(recorder) as client:
+        with pytest.raises(ValueError, match="required"):
+            client.apply_changes(
+                [
+                    {
+                        "entity": "attribute",
+                        "operation": "update",
+                        "attribute": {"id": "customer_type", "required": "false"},
+                    }
+                ]
+            )
+    assert recorder.requests == []
