@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-11
 
 - Sessions: the session state returns `attributes`, the visitor attributes
   whose value is known, in configuration order. Each `SessionAttribute` has
