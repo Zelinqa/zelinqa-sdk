@@ -148,16 +148,38 @@ interface Received {
   readonly body: ResponseBody;
 }
 
+/** `response.text()`, rejected with the signal's reason as soon as it aborts. */
+function textUntilAborted(response: Response, signal: AbortSignal): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = (): void => {
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    response
+      .text()
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
 /**
  * Reads the whole body while `signal` can still interrupt it, so the
  * per-attempt timeout and the caller's abort cover the body as well as the
  * headers. Cancelling the reader also ends a body that ignores the signal, as
- * one from an injected `fetch` may.
+ * one from an injected `fetch` may. A response without a web stream body, as
+ * some fetch polyfills return, is read through `text()`.
  */
 async function readBody(response: Response, signal: AbortSignal): Promise<string> {
-  const stream = response.body;
+  const stream = response.body as ReadableStream<Uint8Array> | null | undefined;
   if (stream === null) {
     return "";
+  }
+  if (typeof stream?.getReader !== "function") {
+    return await textUntilAborted(response, signal);
   }
   const reader = stream.getReader();
   const cancel = (): void => {

@@ -172,3 +172,36 @@ describe("a body that stalls after the headers", () => {
     expect(ms).toBeLessThan(1_500);
   });
 });
+
+describe("a fetch whose response has no web stream body", () => {
+  /** A Response-like object, as some fetch polyfills and hand-written mocks return. */
+  function responseLike(text: () => Promise<string>): Response {
+    return { ok: true, status: 200, headers: new Headers(), text } as unknown as Response;
+  }
+
+  it("reads the body through text()", async () => {
+    const runtime = new ZelinqaClient({
+      apiKey: TEST_API_KEY,
+      baseUrl: "https://api.example.test",
+      maxRetries: 0,
+      fetch: async () => responseLike(async () => SESSION),
+    });
+
+    await expect(runtime.getSession("ses_01J8Z")).resolves.toEqual(JSON.parse(SESSION));
+  });
+
+  it("bounds a text() that never settles", async () => {
+    const runtime = new ZelinqaClient({
+      apiKey: TEST_API_KEY,
+      baseUrl: "https://api.example.test",
+      timeoutMs: 300,
+      maxRetries: 0,
+      fetch: async () => responseLike(() => new Promise<string>(() => undefined)),
+    });
+
+    const { outcome, ms } = await elapsed(() => runtime.getSession("ses_01J8Z"));
+
+    expect(outcome).toBeInstanceOf(ZelinqaConnectionError);
+    expect(ms).toBeLessThan(1_500);
+  });
+});
