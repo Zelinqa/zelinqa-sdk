@@ -74,6 +74,11 @@ Requests, errors and responses:
   `timeout` when it is shorter. `timeout` keeps its meaning for each read,
   write and wait for a pooled connection, so an unreachable host no longer
   holds each attempt for the full 30 seconds.
+- Python: an idle connection now stays in the pool for 50 seconds, instead of
+  httpx's default 5, in the sync and the async clients. A conversation that
+  calls the API every few seconds reuses its connection instead of opening a
+  new one, with a new TLS handshake, for each call. The pool sizes keep
+  httpx's defaults: 100 connections, 20 of them idle.
 - Python: response models keep the fields a later API release adds instead of
   dropping them, as the TypeScript SDK already exposes them: read them in
   `model_extra`. `model_dump()` and `model_dump_json()` now include them.

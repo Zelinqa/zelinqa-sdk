@@ -40,6 +40,13 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 #: unreachable host then fails fast instead of holding each attempt for the
 #: whole ``timeout``.
 CONNECT_TIMEOUT_SECONDS = 5.0
+#: How long an idle pooled connection is kept for the next request. httpx keeps
+#: one for 5 s by default, so a client that calls the API every few seconds
+#: would open a new connection, with a new TLS handshake, for most requests.
+KEEPALIVE_EXPIRY_SECONDS = 50.0
+#: httpx's default pool sizes, kept as they are.
+MAX_CONNECTIONS = 100
+MAX_KEEPALIVE_CONNECTIONS = 20
 DEFAULT_MAX_RETRIES = 2
 BASE_URL_ENV = "ZELINQA_BASE_URL"
 API_KEY_ENV = "ZELINQA_API_KEY"
@@ -97,6 +104,16 @@ def http_timeout(timeout: float) -> httpx.Timeout:
     """``timeout`` for each read, write and pool wait; at most 5 s to connect."""
 
     return httpx.Timeout(timeout, connect=min(timeout, CONNECT_TIMEOUT_SECONDS))
+
+
+def http_limits() -> httpx.Limits:
+    """httpx's default pool, with idle connections kept for 50 s instead of 5 s."""
+
+    return httpx.Limits(
+        max_connections=MAX_CONNECTIONS,
+        max_keepalive_connections=MAX_KEEPALIVE_CONNECTIONS,
+        keepalive_expiry=KEEPALIVE_EXPIRY_SECONDS,
+    )
 
 
 def validate_max_retries(max_retries: int) -> int:
@@ -338,6 +355,7 @@ class SyncExecutor(_Executor):
             base_url=base_url,
             headers=client_headers(api_key),
             timeout=http_timeout(timeout),
+            limits=http_limits(),
             transport=transport,
         )
 
@@ -389,6 +407,7 @@ class AsyncExecutor(_Executor):
             base_url=base_url,
             headers=client_headers(api_key),
             timeout=http_timeout(timeout),
+            limits=http_limits(),
             transport=transport,
         )
 

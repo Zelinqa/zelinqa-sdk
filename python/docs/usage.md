@@ -538,6 +538,11 @@ so the worst case is roughly `timeout × (max_retries + 1)` plus the backoff.
 Opening a connection is bounded by 5 s, or by `timeout` when it is shorter, so
 an unreachable host fails each attempt after 5 s instead of after `timeout`.
 
+A client reuses its connections: an idle one stays in the pool for 50 s, instead
+of httpx's default 5 s, so a conversation that calls the API every few seconds
+does not open a new connection, with a new TLS handshake, for each call. Keep
+one client for the life of your process rather than one per request.
+
 ## Security
 
 **These clients belong in a backend.** A Zelinqa key is restricted to its
