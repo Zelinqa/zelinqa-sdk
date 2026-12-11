@@ -81,6 +81,11 @@ Requests, errors and responses:
   Request models still refuse unknown fields, and a `ConfiguredChoice` read
   from the configuration and sent back in a change still sends only its
   documented fields.
+- TypeScript: `timeoutMs` and the `signal` you pass now also cover reading the
+  response body, not only waiting for the headers. A body that stalls ends
+  the attempt once `timeoutMs` has elapsed, with `ZelinqaConnectionError`
+  after the retries, and aborting the signal while the body is read rejects
+  at once with its reason. Both used to wait for the end of the body.
 
 Consistency between the Python and TypeScript SDKs:
 

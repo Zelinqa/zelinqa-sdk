@@ -120,18 +120,62 @@ function buildQueryString(query: QueryParams | undefined): string {
   return serialized === "" ? "" : `?${serialized}`;
 }
 
-async function readPayload(response: Response): Promise<unknown> {
-  let text: string;
+/**
+ * The body of a response, read within its attempt. `error` is set when reading
+ * failed for a reason other than the timeout or an abort, which end the attempt.
+ */
+type ResponseBody = { readonly text: string } | { readonly error: unknown };
+
+interface Received {
+  readonly response: Response;
+  readonly body: ResponseBody;
+}
+
+/**
+ * Reads the whole body while `signal` can still interrupt it, so the
+ * per-attempt timeout and the caller's abort cover the body as well as the
+ * headers. Cancelling the reader also ends a body that ignores the signal, as
+ * one from an injected `fetch` may.
+ */
+async function readBody(response: Response, signal: AbortSignal): Promise<string> {
+  const stream = response.body;
+  if (stream === null) {
+    return "";
+  }
+  const reader = stream.getReader();
+  const cancel = (): void => {
+    reader.cancel(signal.reason).catch(() => undefined);
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  if (signal.aborted) {
+    cancel();
+  }
   try {
-    text = await response.text();
-  } catch {
+    const decoder = new TextDecoder();
+    let text = "";
+    for (;;) {
+      const chunk = await reader.read();
+      if (signal.aborted) {
+        throw signal.reason;
+      }
+      if (chunk.done) {
+        return text + decoder.decode();
+      }
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+  } catch (error) {
+    throw signal.aborted ? signal.reason : error;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+function parsePayload(body: ResponseBody): unknown {
+  if (!("text" in body) || body.text.trim() === "") {
     return undefined;
   }
-  if (text.trim() === "") {
-    return undefined;
-  }
   try {
-    return JSON.parse(text) as unknown;
+    return JSON.parse(body.text) as unknown;
   } catch {
     return undefined;
   }
@@ -197,8 +241,8 @@ export class HttpTransport {
   }
 
   public async requestJson<T>(request: HttpRequest): Promise<T> {
-    const response = await this.#send(request);
-    const payload = await readPayload(response);
+    const { response, body } = await this.#send(request);
+    const payload = parsePayload(body);
     if (payload === undefined || typeof payload !== "object" || payload === null) {
       throw new ZelinqaAPIError("Zelinqa API returned a non-JSON response", {
         statusCode: response.status,
@@ -209,11 +253,14 @@ export class HttpTransport {
   }
 
   public async requestText(request: HttpRequest): Promise<string> {
-    const response = await this.#send(request);
-    return await response.text();
+    const { body } = await this.#send(request);
+    if (!("text" in body)) {
+      throw body.error;
+    }
+    return body.text;
   }
 
-  async #send(request: HttpRequest): Promise<Response> {
+  async #send(request: HttpRequest): Promise<Received> {
     const url = `${this.#baseUrl}${request.path}${buildQueryString(request.query)}`;
     const callerSignal = request.options?.signal;
     const headers: Record<string, string> = {
@@ -232,9 +279,9 @@ export class HttpTransport {
     const body = request.body === undefined ? undefined : JSON.stringify(request.body);
 
     for (let attempt = 0; ; attempt += 1) {
-      let response: Response;
+      let received: Received;
       try {
-        response = await this.#attempt(url, request.method, headers, body, callerSignal);
+        received = await this.#attempt(url, request.method, headers, body, callerSignal);
       } catch (error) {
         if (callerSignal?.aborted === true) {
           throw error;
@@ -246,11 +293,12 @@ export class HttpTransport {
         continue;
       }
 
+      const { response } = received;
       if (response.ok) {
-        return response;
+        return received;
       }
 
-      const payload = await readPayload(response);
+      const payload = parsePayload(received.body);
       const apiError = apiErrorFromResponse(response.status, payload, response.headers);
       if (!RETRIABLE_STATUS_CODES.has(response.status) || attempt >= this.#maxRetries) {
         throw apiError;
@@ -265,7 +313,7 @@ export class HttpTransport {
     headers: Readonly<Record<string, string>>,
     body: string | undefined,
     callerSignal: AbortSignal | undefined,
-  ): Promise<Response> {
+  ): Promise<Received> {
     if (callerSignal?.aborted === true) {
       throw callerSignal.reason;
     }
@@ -275,13 +323,22 @@ export class HttpTransport {
       controller.abort(callerSignal?.reason);
     };
     callerSignal?.addEventListener("abort", forwardAbort, { once: true });
+    // The timer and the abort listener stay in place until the body is read.
     try {
-      return await this.#fetch(url, {
+      const response = await this.#fetch(url, {
         method,
         headers: { ...headers },
         ...(body === undefined ? {} : { body }),
         signal: controller.signal,
       });
+      try {
+        return { response, body: { text: await readBody(response, controller.signal) } };
+      } catch (error) {
+        if (controller.signal.aborted) {
+          throw error;
+        }
+        return { response, body: { error } };
+      }
     } finally {
       clearTimeout(timer);
       callerSignal?.removeEventListener("abort", forwardAbort);

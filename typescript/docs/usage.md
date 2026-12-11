@@ -455,7 +455,8 @@ The gateway cannot tell an invalid key from an under-scoped one — both are a b
 - Backoff: 0.5 s, 1 s, 2 s … capped at 10 s, with jitter. `Retry-After` (seconds
   or HTTP-date) and `details.retry_after_seconds` win, capped at 30 s.
 - `timeoutMs` applies **per attempt**, via an `AbortController` combined with the
-  `signal` you pass.
+  `signal` you pass. Both cover the whole response, body included: a body that
+  stalls after the headers ends the attempt once `timeoutMs` has elapsed.
 
 ```ts
 const controller = new AbortController();
