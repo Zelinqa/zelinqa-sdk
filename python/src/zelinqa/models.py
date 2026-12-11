@@ -31,6 +31,7 @@ from pydantic import (
     Discriminator,
     Field,
     SerializerFunctionWrapHandler,
+    StrictBool,
     Tag,
     WrapSerializer,
     model_validator,
@@ -711,12 +712,17 @@ class ConfiguredAttribute(ZelinqaResponseModel):
 
     Its ``values`` are the choice labels of the linked choice question
     (``question_id``), or values typed by hand while ``question_id`` is ``None``.
+
+    ``required`` is ``True`` by default: the linked question is asked first and
+    the goal waits for its answer. When ``False``, it is asked only when useful
+    and the conversation can reach the goal without it.
     """
 
     id: str
     name: str
     question_id: str | None
     values: list[str]
+    required: bool = True
 
 
 class DomainMetadata(ZelinqaResponseModel):
@@ -947,6 +953,10 @@ class AttributePatch(ZelinqaRequestModel):
     ``question_id=None`` explicitly detaches the linked question and keeps its
     labels as typed values.
 
+    ``required=False`` stops asking the linked question first and lets the
+    goal be reached without it. It needs a linked question. Omitted, it is
+    ``True`` on ``create`` and unchanged on ``update``.
+
     ``id`` is optional on ``create``: Zelinqa then generates an identifier and
     returns it in :attr:`ConfigurationChangesResponse.created`. It is required
     on ``update`` and ``delete``, and never changes after creation.
@@ -956,6 +966,7 @@ class AttributePatch(ZelinqaRequestModel):
     name: str | None = Field(default=None, min_length=1)
     question_id: str | None = Field(default=None, min_length=1)
     values: list[AttributeValue] | None = Field(default=None, min_length=1)
+    required: StrictBool | None = None
 
     @model_validator(mode="after")
     def _values_without_question(self) -> AttributePatch:

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Configuration: attributes have `required`, whether their linked question is
+  required. `True` by default: the linked question is asked first and the goal
+  waits for its answer. With `False`, it is asked only when useful and the
+  conversation can reach the goal without it. `get_configuration()` /
+  `getConfiguration()` return it, and `AttributePatch` / attribute changes
+  accept it; `False` needs a linked question. In Python, a configuration from
+  an API that predates the field reads as `True`.
+
 ## 1.2.0 — 2026-12-11
 
 - Sessions: the session state returns `attributes`, the visitor attributes
