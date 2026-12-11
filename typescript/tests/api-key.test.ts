@@ -15,7 +15,7 @@ import {
   TEST_BASE_URL,
 } from "./helpers.js";
 
-const ENV_KEY = "nbq_live_key_from_the_environment";
+const ENV_KEY = "key_from_the_environment";
 const MISSING_KEY = /pass apiKey or set ZELINQA_API_KEY/;
 
 afterEach(() => {

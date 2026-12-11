@@ -20,7 +20,7 @@ from zelinqa import (
     ZelinqaConfigurationClient,
 )
 
-API_KEY = "nbq_live_test"
+API_KEY = "test_api_key"
 BASE_URL = "https://api.example.test"
 
 #: ``(timeout argument, expected timeouts)``; ``None`` keeps the default.
