@@ -65,6 +65,8 @@ export type SessionState = Schemas["SessionStateResponse"];
 export type PublicQuestionState = Schemas["PublicQuestionState"];
 export type QuestionOutcomeRecord = Schemas["QuestionOutcomeRecord"];
 export type PublicTargetState = Schemas["PublicTargetState"];
+/** A visitor attribute whose value is known: id, name, choice labels and source. */
+export type SessionAttribute = Schemas["SessionAttribute"];
 export type ProgressView = Schemas["ProgressView"];
 export type ObjectiveProgress = Schemas["ObjectiveProgress"];
 export type DimensionProgress = Schemas["DimensionProgress"];

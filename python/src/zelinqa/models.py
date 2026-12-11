@@ -567,6 +567,19 @@ class PendingDecisionView(ZelinqaResponseModel):
     candidates: list[Candidate]
 
 
+class SessionAttribute(ZelinqaResponseModel):
+    """A visitor attribute whose value is known, for example ``Customer type: Business``."""
+
+    id: str
+    name: str
+    #: Choice labels of the linked question, the vocabulary ``attributes`` accepts
+    #: as input. One item for a single-choice question.
+    values: list[str]
+    #: ``client`` when the latest value came from the calling system, ``inferred``
+    #: when Zelinqa took it from the conversation.
+    source: OutcomeSource
+
+
 class SessionStateResponse(ZelinqaResponseModel):
     """Full resumable state of a session."""
 
@@ -580,6 +593,9 @@ class SessionStateResponse(ZelinqaResponseModel):
     question_state: PublicQuestionState
     targets: dict[str, PublicTargetState]
     progress: ProgressView
+    #: Visitor attributes whose value is known, in configuration order. Empty
+    #: when none is known, and when the API predates this field.
+    attributes: list[SessionAttribute] = Field(default_factory=list)
     pending_decision: PendingDecisionView | None
     degraded: bool
     versions: VersionInfo
@@ -1150,6 +1166,7 @@ __all__ = [
     "Role",
     "SelectionOptions",
     "SelectionWarning",
+    "SessionAttribute",
     "SessionCreateRequest",
     "SessionEventsRequest",
     "SessionState",

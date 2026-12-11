@@ -1975,6 +1975,7 @@ components:
         - question_state
         - targets
         - progress
+        - attributes
         - pending_decision
         - degraded
         - versions
@@ -2013,6 +2014,15 @@ components:
             cible absente est inconnue et sans couverture.
         progress:
           $ref: '#/components/schemas/ProgressView'
+        attributes:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SessionAttribute'
+          description: |
+            Les attributs du visiteur dont la valeur est connue, dans l'ordre de
+            la configuration. Un attribut sans valeur connue n'apparaît pas.
+            Liste vide si aucun attribut n'est connu ou si le projet n'en a pas.
         pending_decision:
           oneOf:
             - $ref: '#/components/schemas/PendingDecisionView'
@@ -2021,6 +2031,40 @@ components:
           type: boolean
         versions:
           $ref: '#/components/schemas/VersionInfo'
+
+    SessionAttribute:
+      type: object
+      additionalProperties: false
+      required: [id, name, values, source]
+      description: |
+        Valeur connue d'un attribut du visiteur, par exemple « Type de client :
+        Professionnel ». Elle vient de la donnée de la question reliée : une
+        valeur contestée par une réponse du visiteur reste celle-ci tant qu'elle
+        n'est pas corrigée, comme pour le choix des questions.
+      properties:
+        id:
+          type: string
+          description: Identifiant de l'attribut dans la configuration publiée.
+        name:
+          type: string
+          description: Nom de l'attribut dans la configuration publiée.
+        values:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: string
+          description: |
+            Libellés des choix de la question reliée, le vocabulaire qu'accepte
+            `attributes` en entrée. Un seul élément pour une question à choix
+            unique.
+        source:
+          type: string
+          enum: [client, inferred]
+          description: |
+            `client` si la valeur la plus récente a été donnée par le client
+            (`attributes` ou `client_updates`), `inferred` si Zelinqa l'a tirée
+            de la conversation.
 
     PublicQuestionState:
       type: object
@@ -3547,6 +3591,7 @@ components:
               progress: 0
               client_override: null
               effective_status: not_started
+        attributes: []
         pending_decision: null
         degraded: false
         versions:

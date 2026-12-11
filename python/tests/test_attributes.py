@@ -30,7 +30,9 @@ from test_configuration_client import (
 from test_runtime_client import Recorder, async_client, json_response, sync_client
 from zelinqa import (
     ClientUpdates,
+    SessionAttribute,
     SessionCreateRequest,
+    SessionStateResponse,
     ZelinqaAttributeUnknownError,
     ZelinqaAttributeValueUnknownError,
 )
@@ -411,3 +413,60 @@ async def test_async_question_filters() -> None:
         "attribute_value": "Particulier",
         "format": "csv",
     }
+
+
+# ------------------------------------------------------- known attributes
+
+
+KNOWN_ATTRIBUTE = {
+    "id": "attr_type_client",
+    "name": "Type de client",
+    "values": ["Professionnel"],
+    "source": "client",
+}
+
+
+def state_with_attributes(*attributes: dict[str, Any]) -> dict[str, Any]:
+    state = copy.deepcopy(SESSION_NEUVE)
+    state["attributes"] = list(attributes)
+    return state
+
+
+def test_get_session_reads_the_known_attributes() -> None:
+    recorder = Recorder(json_response(200, state_with_attributes(KNOWN_ATTRIBUTE)))
+    with sync_client(recorder) as client:
+        state = client.get_session("ses_01J8Z")
+
+    assert state.attributes == [SessionAttribute(**KNOWN_ATTRIBUTE)]
+    assert state.attributes[0].values == ["Professionnel"]
+    assert state.attributes[0].source == "client"
+
+
+async def test_async_set_attributes_returns_the_known_attributes() -> None:
+    recorder = Recorder(
+        json_response(201, SESSION_NEUVE),
+        json_response(200, state_with_attributes(KNOWN_ATTRIBUTE)),
+    )
+    async with async_client(recorder) as client:
+        session = await client.start_session()
+        state = await session.set_attributes({"Type de client": "Professionnel"})
+
+    assert [attribute.name for attribute in state.attributes] == ["Type de client"]
+    assert session.state is state
+
+
+def test_the_documented_new_session_has_no_known_attribute() -> None:
+    assert SessionStateResponse.model_validate(SESSION_NEUVE).attributes == []
+
+
+def test_a_state_from_an_api_without_the_field_reads_as_no_attribute() -> None:
+    older = {key: value for key, value in SESSION_NEUVE.items() if key != "attributes"}
+    assert SessionStateResponse.model_validate(older).attributes == []
+
+
+def test_an_attribute_source_added_later_by_the_api_is_kept() -> None:
+    state = SessionStateResponse.model_validate(
+        state_with_attributes({**KNOWN_ATTRIBUTE, "values": ["Web", "Phone"], "source": "import"})
+    )
+    assert state.attributes[0].values == ["Web", "Phone"]
+    assert state.attributes[0].source == "import"
