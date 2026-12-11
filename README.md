@@ -158,7 +158,7 @@ import { createInterface } from "node:readline/promises";
 import { stdin, stdout } from "node:process";
 import { ZelinqaClient } from "@zelinqa/sdk";
 
-const client = new ZelinqaClient({ apiKey: process.env.ZELINQA_API_KEY ?? "" });
+const client = new ZelinqaClient();
 const session = await client.startSession({ client_reference: "demo-001" });
 let decision = await session.next();
 const question = decision.candidates[0];

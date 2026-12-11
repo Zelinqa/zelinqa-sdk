@@ -122,7 +122,9 @@ Requests, errors and responses:
   Server runtimes such as Node.js, which define no `document`, are unaffected.
 - READMEs: a five-line quickstart (client, session, first question, reply)
   now comes before the complete console example, in Python and TypeScript.
-  Both are executed by the test suites.
+  Both are executed by the test suites. The TypeScript console example no
+  longer passes `apiKey: process.env.ZELINQA_API_KEY ?? ""`: the client reads
+  the variable itself.
 
 Consistency between the Python and TypeScript SDKs:
 

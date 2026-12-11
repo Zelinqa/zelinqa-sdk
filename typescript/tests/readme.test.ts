@@ -44,6 +44,7 @@ function decision(type: "open" | "single_choice"): NextResponse {
 }
 
 async function runExample(url: URL, reply: string, next: NextResponse) {
+  vi.stubEnv("ZELINQA_API_KEY", "readme-test-key");
   const recorder = recordFetch([
     () => jsonResponse(sharedExample("SessionNeuve"), { status: 201 }),
     () => jsonResponse(next),
@@ -63,7 +64,6 @@ async function runExample(url: URL, reply: string, next: NextResponse) {
     stdin: {},
     stdout: {},
     console: { log },
-    process: { env: { ZELINQA_API_KEY: "readme-test-key" } },
   });
   await result;
   return { recorder, input, createInterface, log };
@@ -125,6 +125,17 @@ describe.each(readmes)("README five-line quickstart: %s", (url) => {
 describe.each(readmes)("README example: %s", (url) => {
   it("typechecks the documented code with the SDK's public exports", () => {
     expect(typecheckSnippet(example(url), "readme-example.ts")).toEqual([]);
+  });
+
+  it("reads the key from the environment, like the quickstart", async () => {
+    expect(example(url)).toContain("const client = new ZelinqaClient();");
+    expect(example(url)).not.toContain("apiKey");
+    const { recorder } = await runExample(
+      url,
+      "unused",
+      sharedExample("ArretSansQuestion") as unknown as NextResponse,
+    );
+    expect(at(recorder.requests, 0).headers.Authorization).toBe("Bearer readme-test-key");
   });
 
   it("submits real text with the pending identifiers and current state version", async () => {
