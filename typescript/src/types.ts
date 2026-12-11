@@ -120,8 +120,11 @@ export type ErrorEnvelope = Schemas["ErrorEnvelope"];
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface ZelinqaClientOptions {
-  /** Zelinqa integration key. Required: the TypeScript SDK never reads the environment. */
-  readonly apiKey: string;
+  /**
+   * Zelinqa integration key. When omitted, the `ZELINQA_API_KEY` environment
+   * variable is read where the runtime exposes `process.env`.
+   */
+  readonly apiKey?: string;
   /** Absolute HTTP(S) origin. Defaults to `https://api.zelinqa.ai`. */
   readonly baseUrl?: string;
   /** Per-attempt timeout in milliseconds. Defaults to 30000. */

@@ -72,7 +72,8 @@ function sleep(milliseconds: number, signal: AbortSignal | undefined): Promise<v
 export class ZelinqaConfigurationClient {
   readonly #http: HttpTransport;
 
-  public constructor(options: ZelinqaClientOptions) {
+  /** `apiKey` defaults to the `ZELINQA_API_KEY` environment variable. */
+  public constructor(options: ZelinqaClientOptions = {}) {
     this.#http = new HttpTransport(options);
   }
 

@@ -45,7 +45,8 @@ function assertAttributes(attributes: VisitorAttributes | null | undefined): voi
 export class ZelinqaClient {
   readonly #http: HttpTransport;
 
-  public constructor(options: ZelinqaClientOptions) {
+  /** `apiKey` defaults to the `ZELINQA_API_KEY` environment variable. */
+  public constructor(options: ZelinqaClientOptions = {}) {
     this.#http = new HttpTransport(options);
   }
 

@@ -21,6 +21,8 @@ import { VERSION } from "./version.js";
 export const DEFAULT_BASE_URL = "https://api.zelinqa.ai";
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_RETRIES = 2;
+/** Environment variable read when `apiKey` is omitted. */
+export const API_KEY_ENV = "ZELINQA_API_KEY";
 export const USER_AGENT = `zelinqa-typescript/${VERSION}`;
 
 const RETRIABLE_STATUS_CODES: ReadonlySet<number> = new Set([429, 500, 502, 503, 504]);
@@ -58,6 +60,21 @@ export function backoffMs(attempt: number, retryAfterSeconds?: number | undefine
   }
   const base = Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_CAP_MS);
   return Math.min(base + Math.random() * base * BACKOFF_JITTER_RATIO, BACKOFF_CAP_MS);
+}
+
+/**
+ * A non-blank environment variable, or `undefined`. Never throws: a runtime
+ * without `process`, or one that refuses access to the environment, reads as
+ * unset.
+ */
+function readEnv(name: string): string | undefined {
+  try {
+    const runtime = globalThis as { process?: { env?: Record<string, string | undefined> } };
+    const value = runtime.process?.env?.[name];
+    return typeof value === "string" && value.trim() !== "" ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function validateBaseUrl(rawBaseUrl: string): string {
@@ -207,8 +224,12 @@ export class HttpTransport {
   readonly #maxRetries: number;
   readonly #fetch: Fetch;
 
-  public constructor(options: ZelinqaClientOptions) {
-    if (typeof options?.apiKey !== "string" || options.apiKey.trim() === "") {
+  public constructor(options: ZelinqaClientOptions = {}) {
+    const apiKey = options.apiKey ?? readEnv(API_KEY_ENV);
+    if (apiKey === undefined) {
+      throw new TypeError(`An API key is required: pass apiKey or set ${API_KEY_ENV}`);
+    }
+    if (typeof apiKey !== "string" || apiKey.trim() === "") {
       throw new TypeError("apiKey must not be empty");
     }
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -224,7 +245,7 @@ export class HttpTransport {
       throw new TypeError("A Fetch API implementation is required");
     }
 
-    this.#apiKey = options.apiKey;
+    this.#apiKey = apiKey;
     this.#baseUrl = validateBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
     this.#timeoutMs = timeoutMs;
     this.#maxRetries = maxRetries;

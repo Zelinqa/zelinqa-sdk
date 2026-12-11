@@ -86,6 +86,12 @@ Requests, errors and responses:
   the attempt once `timeoutMs` has elapsed, with `ZelinqaConnectionError`
   after the retries, and aborting the signal while the body is read rejects
   at once with its reason. Both used to wait for the end of the body.
+- TypeScript: `new ZelinqaClient()` and `new ZelinqaConfigurationClient()`
+  read the `ZELINQA_API_KEY` environment variable when `apiKey` is omitted, as
+  the Python clients do; `apiKey` is now optional in `ZelinqaClientOptions`.
+  The lookup never throws: where `process` is undefined, or the environment
+  cannot be read, the variable counts as unset and the constructor asks for a
+  key. An explicit `apiKey` always wins, and a blank one is still refused.
 
 Consistency between the Python and TypeScript SDKs:
 

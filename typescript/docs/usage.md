@@ -62,7 +62,7 @@ Constructor options (both clients):
 
 | Option | Default | Meaning |
 |---|---|---|
-| `apiKey` | — | required; the SDK never reads the environment for you |
+| `apiKey` | `ZELINQA_API_KEY` | read from `process.env` when omitted, where the runtime has one |
 | `baseUrl` | `https://api.zelinqa.ai` | absolute HTTP(S) origin, no credentials, query or fragment |
 | `timeoutMs` | `30000` | per-attempt timeout |
 | `maxRetries` | `2` | retries after the first attempt |
