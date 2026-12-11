@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 — 2026-12-11
 
 - Configuration: attributes have `required`, whether their linked question is
   required. `True` by default: the linked question is asked first and the goal
