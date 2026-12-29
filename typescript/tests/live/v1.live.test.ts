@@ -724,7 +724,12 @@ describe.skipIf(!LIVE).sequential("Zelinqa V1 — live acceptance", () => {
       outcomes: reread.question_state.outcomes.length,
     });
     expect(reread.versions.state_version).toBe(state.stateVersion);
-    expect(reread.pending_decision?.candidates.length ?? 0).toBeGreaterThan(0);
+    if (reread.pending_decision) {
+      expect(reread.pending_decision.candidates.length).toBeGreaterThan(0);
+    } else {
+      // Every question may already have a clear answer: nothing is left to ask.
+      expect(reread.status).toBe("stopped");
+    }
 
     const key = `${RUN_ID}-feedback`;
     const feedback = await runtime.submitFeedback(
